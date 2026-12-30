@@ -148,7 +148,7 @@ npx supabase link --project-ref hmohswuhertuwwtstvdk
 npx supabase functions deploy plaid-sandbox-data
 ```
 
-`supabase/config.toml` exige JWT. O frontend inicia uma sessão anônima e a função valida essa sessão antes de usar os segredos Plaid. Para publicar novamente a interface, faça push para `main`; o workflow do GitHub Pages compila o app com as duas variáveis `VITE_SUPABASE_*`.
+`supabase/config.toml` exige JWT. O frontend inicia uma sessão anônima e a função valida essa sessão antes de usar os segredos Plaid. Para publicar a interface com as variáveis novas, execute **Actions → Publish GitHub Pages → Run workflow**; um push para `main` também publica automaticamente. O workflow instala as dependências, roda `npm test` e compila o app com `VITE_SUPABASE_*`.
 
 Se as variáveis públicas ainda não estiverem configuradas, o app continua utilizável com dados fictícios e informa que a integração não está configurada. Erros de autenticação ou de API são mostrados sem exibir chaves ou tokens.
 
