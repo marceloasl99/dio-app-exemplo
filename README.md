@@ -151,6 +151,80 @@ Para um banco, o caminho mais seguro e eficiente é expor **uma API proprietári
 
 > Esta interface é propositalmente compatível com esse contrato: qualquer backend que implemente o mesmo JSON pode ser usado, seja um RAG próprio, um serviço gerenciado ou um mock em desenvolvimento.
 
+## 🧩 Entrega passo a passo: o que foi pedido e por quê
+
+Esta seção resume a evolução do projeto em etapas, ligando cada pedido ao que existe hoje no código.
+
+### 1. Base do desafio DIO
+
+**Pedido:** interface bancária responsiva com chat em português, contas/saldos/extrato, começando com dados fictícios e evoluindo para consultas de leitura via API em backend protegido — sem usar Lovable.
+
+**Entregue:** SPA React 19 + TypeScript + Vite no GitHub Pages; histórico fictício determinístico (`scripts/generate-financial-demo.mjs` → `financial-demo.json`, 6 contas e 504 transações em 24 meses); Edge Function Supabase `plaid-sandbox-data` que guarda credenciais Plaid e tokens fora do navegador; sessão anônima por navegador.
+
+### 2. Fechar as lacunas apontadas pelo próprio README
+
+**Pedido implícito:** a tabela de escopo marcava dois itens *Parciais* — explicar três padrões de gasto com evidência e extrato por período/conta no chat Plaid.
+
+**Entregue:** `answerSpendingPatterns()` (top 3 categorias de consumo por moeda, com total, % de participação, nº de registros e estabelecimentos de exemplo) e intent de extrato com reconhecimento de conta por nome/tipo/máscara, listando até 50 transações. Bug corrigido: perguntas com "conta" faziam o backend pular o fetch de transações.
+
+### 3. Profissionalizar a página do repositório
+
+**Pedido:** descrição real do projeto no GitHub, badges, licença.
+
+**Entregue:** descrição e 9 tópicos via `gh`, badges shields.io, seção de recursos, `LICENSE` MIT e depois um cabeçalho completo: logo SVG centralizado, botões de ação, badges de stack e índice (sumário) com âncoras.
+
+### 4. Dashboard mais completo e profissional
+
+**Pedido:** mais abas, temas diferentes, visual de banco digital (referência Itaú/Santander/Nubank), gráficos maiores e dinâmicos — sem sair do projeto.
+
+**Entregue:**
+- `FinanceOverview` em 4 abas: **Resumo** (KPIs + saldos por moeda), **Contas** (depósitos e dívidas), **Extrato** (filtros por mês, categoria, conta, moeda e status) e **Análise** (top categorias com barras de participação).
+- Seletor de **período predefinido** no resumo: mês atual, últimos 3/12 meses, ano atual e todo o período — o filtro `period` em `FinanceFilters` vale para dashboard, gráfico e respostas do assistente local.
+- **3 temas** (claro, oceano, noturno) via variáveis CSS, persistidos em `localStorage`.
+- Topbar mais baixa com saudação por horário, data e resumo de contas.
+- `MonthlyFlowPanel`: gráfico de fluxo de caixa **full-width** abaixo do workspace, com toggle **linhas/barras**, abas de ano, seletor de moeda, KPIs do ano e clique no mês abrindo o extrato filtrado.
+
+### 5. Assistente sem IA generativa + caminho para RAG
+
+**Pedido:** remover a "simulação de IA", usar perguntas predefinidas, e deixar lugar para um RAG via API própria do banco (sem funcionar neste projeto), documentando o porquê.
+
+**Entregue:**
+- Removido o campo de texto livre; perguntas viraram **chips agrupados por tema** (*Contas e saldos*, *Despesas e receitas*, *Extrato e análises*).
+- Respostas determinísticas (`answerQuestion`) ou vindas de API — auditáveis e sem alucinação.
+- Fonte **API do banco (RAG)**: `askBankAssistant()` faz `POST { question }` para `VITE_BANK_ASSISTANT_URL` e espera `{ text, table? }`; fica desabilitada até a URL existir. A seção "Por que uma API própria" documenta guardrails, menos tokens, contexto do banco e conformidade.
+- Evolução de UX: metadados **fonte + horário** em cada resposta, botão **Copiar**, **Tentar novamente** em erros, skeleton de carregamento e label do período do painel junto às perguntas.
+
+### 6. Painel de análises interativo
+
+**Pedido:** transformar as perguntas do assistente em dashboards visuais prontos (só visualização), com gráficos coloridos, interativos e tooltips com período/valores.
+
+**Entregue:** `AnalyticsDashboard` — seção própria antes da consulta à API Plaid, com seletor de moeda (BRL/USD/EUR) e cards:
+- **Gastos por categoria** e **Fontes de entrada** (barras horizontais coloridas com tooltip de total, % e registros);
+- **Maiores estabelecimentos**;
+- **Gastos por ano** em largura total — clicável, expande os **12 meses** do ano com barras por mês;
+- **Gastos por moeda** em donut interativo com bandeira, valor, quantidade de lançamentos e %;
+- **Saldos por conta** (verde = dinheiro, vermelho = dívida, com disponível/limite no tooltip);
+- **Evolução mensal** em gráfico de linhas de 24 meses com tooltip seguindo o cursor.
+
+### 7. Identidade visual
+
+**Pedido:** criar um logo para o MatriX Bank.
+
+**Entregue:** `MatrixLogo.tsx` — SVG com gradiente verde e linha de crescimento em forma de "M"; usado na sidebar e como favicon (`public/logo.svg`, caminho relativo para funcionar no GitHub Pages).
+
+### 8. Resiliência e qualidade (revisão externa)
+
+**Pedido:** incorporar sugestões de outra avaliação do projeto.
+
+**Entregue:**
+- App sempre abre em **Histórico fictício** (Plaid é opt-in por pergunta), evitando lentidão/erro com Supabase pausado.
+- Edge Function com **timeout de 20s por chamada Plaid** (`AbortController`) e **deadline total de 45s** nos retries de `PRODUCT_NOT_READY`; erros JSON padronizados e legíveis.
+- `client.ts` diferencia **não configurado**, **offline/timeout** e **erro de API**; `askBankAssistant` tem timeout de 15s.
+- Persistência de chat saneada (`lib/chat/storage.ts`): descarta itens corrompidos, limita mensagens, trata `QuotaExceededError`; botão **Limpar** com confirmação.
+- `askPlaidSandbox(question, context?)` aceita campos estruturados opcionais (`intent`, `category`, `period`), retrocompatível com texto.
+- Testes novos: sanitizer do storage, filtros combinados/período+categoria+conta, resultado vazio explícito e isolamento de moedas; smoke test cobre modo demo inicial, painéis, copiar, limpar histórico e mobile.
+- CI passa a rodar `tsc` antes dos testes; Playwright permanece local (justificativa no README).
+
 ## 🧪 Histórico local de demonstração
 
 O arquivo `src/data/financial-demo.json` contém dados inventados para uma pessoa fictícia. Não foram copiados de extratos, clientes ou instituições.
@@ -247,6 +321,7 @@ src/
   components/MatrixLogo.tsx        Logo SVG da marca (também favicon em public/logo.svg)
   components/PlaidSandboxPanel.tsx Consulta manual do Sandbox
   data/financial-demo.json        Histórico sintético local
+  lib/chat/storage.ts             Persistência defensiva do histórico de conversas
   lib/finance/                    Cálculos, formatação, tipos e testes
   lib/plaid/                      Tipos de resposta da API
   lib/supabase/client.ts          Sessão e invocação da Edge Function
