@@ -49,9 +49,17 @@
 
 O projeto é uma SPA React/TypeScript publicada no GitHub Pages. O painel financeiro usa dados sintéticos locais; no assistente, escolha a fonte **Histórico fictício**, **Plaid Sandbox (API)** ou **API do banco (RAG)** e selecione uma das perguntas predefinidas. Não há texto livre nem IA generativa: cada resposta é calculada por regras determinísticas ou pela API escolhida.
 
+### ⚡ Como avaliar em 1 minuto
+
+1. **Dashboard**: na aba *Resumo*, troque o período para *Mês atual* ou *Últimos 3 meses* e veja saldos, KPIs e o gráfico de fluxo reagirem.
+2. **Abas e filtros**: abra *Contas*, *Extrato* (filtre por mês, categoria, conta e moeda) e *Análise* (top categorias com barras de participação).
+3. **Análises**: role até *Painel de análises* e passe o mouse sobre barras, donut e linhas — cada tooltip mostra valores, percentuais e registros.
+4. **Assistente local**: no chat (já abre em *Histórico fictício*), clique numa pergunta agrupada como *Quanto gastei com alimentação?* — a resposta traz fonte e horário; use **Copiar** ou **Tentar novamente** se houver erro.
+5. **Plaid Sandbox (opcional)**: troque a fonte para *Plaid Sandbox (API)* e pergunte *Mostrar o extrato da conta corrente* — requer Supabase + Plaid configurados (seção abaixo).
+
 ### ✨ Principais recursos
 
-- 💬 **Assistente por perguntas predefinidas** com histórico de conversas persistido no navegador — sem texto livre e sem IA generativa
+- 💬 **Assistente por perguntas predefinidas agrupadas por tema** com histórico persistido no navegador, metadados de fonte/horário em cada resposta, botões de copiar e tentar novamente — sem texto livre e sem IA generativa
 - 🏦 **Dashboard em abas** (Resumo, Contas, Extrato, Análise) com períodos predefinidos (mês atual, últimos 3/12 meses, ano atual, todo o período) e extrato filtrável por mês, categoria, conta, moeda e status
 - 🎨 **Três temas visuais** (claro, oceano e noturno) com persistência no navegador
 - 🪪 **Identidade visual própria**: logo SVG do MatriX Bank usado na interface e como favicon
@@ -204,7 +212,7 @@ npm run test:ui
 npm run build
 ```
 
-O build de produção usa Vite; o teste de interface executa um smoke test Playwright em desktop e celular.
+O build de produção usa Vite; o teste de interface executa um smoke test Playwright em desktop e celular. O workflow do GitHub Actions executa `tsc`, testes unitários e build antes do deploy; o smoke test Playwright permanece local (`npm run test:ui`) porque o download dos browsers no runner tornaria o CI lento e instável — os mesmos cenários são cobertos localmente antes de cada push.
 
 ## 🔌 Configurar Supabase e Plaid Sandbox
 

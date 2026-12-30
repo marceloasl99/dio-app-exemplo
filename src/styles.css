@@ -280,7 +280,7 @@ h1, h2, h3, h4, p { margin-top: 0; }
 .assistant-identity h2 { margin: 0; font-size: 13px; }
 .assistant-identity p { display: flex; align-items: center; gap: 5px; margin: 4px 0 0; color: var(--muted); font-size: 9px; overflow-wrap: anywhere; }
 .local-dot { width: 6px; height: 6px; border-radius: 50%; background: #27a376; }
-.assistant-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.assistant-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; }
 .source-picker { display: inline-flex; min-width: 0; align-items: center; gap: 7px; color: var(--muted); font-size: 8px; font-weight: 700; letter-spacing: .5px; }
 .source-picker select { min-width: 0; height: 29px; padding: 0 22px 0 8px; border: 1px solid var(--line); border-radius: 7px; color: var(--soft); background: var(--paper); font-size: 9px; font-weight: 600; letter-spacing: 0; }
 .source-picker select:disabled { opacity: .65; }
@@ -651,3 +651,25 @@ button.account-tile:hover, button.account-tile.selected-account { border-color: 
 @media (max-width: 850px) {
   .insights-section { margin-right: -14px; margin-left: -14px; padding-right: 14px; padding-left: 14px; border-right: 0; border-left: 0; border-radius: 0; }
 }
+
+/* ===== Chat: ações, skeleton e sugestões agrupadas ===== */
+.message-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.message-action { min-height: 24px; padding: 0 9px; border: 1px solid var(--line); border-radius: 12px; color: var(--muted); background: transparent; font-size: 8px; font-weight: 700; }
+.message-action:hover { border-color: var(--accent); color: var(--accent); }
+.message-action.retry-action { border-color: var(--expense); color: var(--expense); }
+.message-action.retry-action:hover { background: var(--expense); color: #fff; }
+.button-danger { color: var(--expense) !important; }
+.button-danger:hover { border-color: var(--expense); background: rgba(239, 68, 68, .08) !important; }
+
+.skeleton-bubble { display: grid; gap: 7px; padding: 4px 0; }
+.skeleton-line { display: block; height: 9px; border-radius: 5px; background: linear-gradient(90deg, var(--line-soft) 25%, var(--surface) 50%, var(--line-soft) 75%); background-size: 200% 100%; animation: skeleton-shimmer 1.2s infinite; }
+.skeleton-line.wide { width: 82%; }
+.skeleton-line { width: 64%; }
+.skeleton-line.short { width: 42%; }
+@keyframes skeleton-shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+.suggestion-group { display: grid; gap: 5px; min-width: 0; }
+.suggestion-group-title { color: var(--faint); font-size: 7.5px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; }
+.suggestion-group-items { display: flex; flex-wrap: wrap; gap: 6px; }
+.quick-prompts { display: grid; gap: 9px; max-height: 170px; overflow-y: auto; }
+.suggestions-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

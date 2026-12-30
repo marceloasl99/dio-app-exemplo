@@ -42,12 +42,18 @@ async function assertText(locator, text, message) {
     });
 
     await page.goto(url, { waitUntil: "networkidle" });
+    await assertText(page.locator(".assistant-header"), "Histórico fictício", "App should open in local demo mode by default");
     await assertText(page.locator(".demo-badge"), "Demonstração · Dados fictícios", "Fictional-data badge is missing");
     await assertText(page.locator(".overview-heading"), "Dois anos, com clareza", "Expected a two-year financial overview");
     await assertText(page.locator(".plaid-panel"), "Consultar Plaid Sandbox", "Plaid Sandbox API panel did not render");
     await assertText(page.locator(".balance-grid"), "EUR", "EUR account was omitted from the available-balance summary");
     await assertText(page.locator(".balance-grid"), "Não informado", "Missing EUR available balance should not be inferred");
     await assertText(page.locator(".flow-panel"), "Entradas e saídas por mês", "Monthly cash-flow panel did not render");
+    await assertText(page.locator(".insights-section"), "Indicadores do assistente", "Analytics dashboard did not render");
+    await assertText(page.locator(".insights-section"), "Gastos por categoria", "Category chart card is missing");
+    await assertText(page.locator(".insights-section"), "Gastos por moeda", "Currency donut card is missing");
+    const suggestionGroups = await page.locator(".suggestion-group").count();
+    if (suggestionGroups < 2) throw new Error("Suggestions should be grouped by category");
     if (await page.locator(".flow-linechart").count() !== 1) {
       throw new Error("Expected the line chart to render by default");
     }
@@ -79,6 +85,9 @@ async function assertText(locator, text, message) {
     await page.getByText("Gastos em Alimentação", { exact: false }).waitFor({ state: "visible", timeout: 5000 });
     await assertText(page.locator(".chat-message.assistant").last(), "Gastos em Alimentação", "Category analysis did not answer");
     await assertText(page.locator(".chat-message.assistant").last(), "registros confirmados analisados", "Numeric answer omitted analyzed record count");
+    const copyButton = page.locator(".chat-message.assistant .message-action").filter({ hasText: "Copiar" });
+    if (await copyButton.count() === 0) throw new Error("Copy-answer button is missing on assistant replies");
+    await assertText(page.locator(".chat-message.assistant .message-content time").last(), "Histórico fictício", "Reply metadata should show the data source");
 
     await page.getByLabel("Filtrar por mês").selectOption("2026-03");
     await assertText(page.locator(".activity-title"), "21 de 504", "Month filter did not reduce the statement");
@@ -99,7 +108,7 @@ async function assertText(locator, text, message) {
 
     await page.locator(".prompt-chip").filter({ hasText: "Mostrar minhas contas" }).click();
     await page.waitForFunction(() => document.body.innerText.includes("Posição das contas em 31/12/2026"));
-    await page.locator(".assistant-header .button-quiet").click();
+    await page.locator(".assistant-header .button-quiet").filter({ hasText: "Nova conversa" }).click();
     await assertText(page.locator(".chat-thread"), "Olá! Sou o assistente MatriX", "New conversation did not reset the chat");
 
     const historyCount = await page.locator(".history-item").count();
@@ -123,6 +132,14 @@ async function assertText(locator, text, message) {
       const savedCount = await page.evaluate(() => JSON.parse(localStorage.getItem("matrix-bank-chat-history-v1") || "[]").length);
       throw new Error(`Mobile conversation history is unavailable (${mobileHistoryCount} items; ${savedCount} persisted)`);
     }
+
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.locator(".assistant-header .button-danger").click();
+    await assertText(page.locator(".chat-thread"), "Olá! Sou o assistente MatriX", "Clear history did not reset the chat");
+    await page.waitForFunction(() => {
+      const saved = JSON.parse(localStorage.getItem("matrix-bank-chat-history-v1") || "[]");
+      return saved.length === 1 && saved[0].messages.length === 1;
+    });
 
     if (errors.length) throw new Error(`Browser errors: ${errors.join(" | ")}`);
     console.log("Desktop and mobile UI smoke test passed");

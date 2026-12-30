@@ -127,16 +127,33 @@ function isoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
+const plaidRequestTimeoutMs = 20000;
+const plaidTotalDeadlineMs = 45000;
+
 async function plaidPost(
   path: string,
   payload: Record<string, unknown>
 ): Promise<unknown> {
+  const startedAt = Date.now();
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const response = await fetch(`https://sandbox.plaid.com${path}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), plaidRequestTimeoutMs);
+    let response: Response;
+    try {
+      response = await fetch(`https://sandbox.plaid.com${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+    } catch (error) {
+      clearTimeout(timeout);
+      if (error instanceof DOMException && error.name === "AbortError") {
+        throw new Error(`A Plaid Sandbox não respondeu em ${path} dentro de ${Math.round(plaidRequestTimeoutMs / 1000)}s. Tente novamente em instantes.`);
+      }
+      throw new Error(`Não foi possível conectar à Plaid Sandbox em ${path}: ${error instanceof Error ? error.message : "erro de rede"}`);
+    }
+    clearTimeout(timeout);
     let responseBody: unknown;
     try {
       responseBody = await response.json();
@@ -148,9 +165,13 @@ async function plaidPost(
     const errorCode = isRecord(responseBody) && typeof responseBody.error_code === "string"
       ? responseBody.error_code
       : null;
-    if (errorCode === "PRODUCT_NOT_READY" && attempt < 2) {
+    const withinDeadline = Date.now() - startedAt < plaidTotalDeadlineMs;
+    if (errorCode === "PRODUCT_NOT_READY" && attempt < 2 && withinDeadline) {
       await new Promise((resolve) => setTimeout(resolve, 750 * (attempt + 1)));
       continue;
+    }
+    if (errorCode === "PRODUCT_NOT_READY") {
+      throw new Error("A Plaid Sandbox ainda não preparou as transações. Tente novamente em alguns segundos.");
     }
     const errorMessage = errorCode === "UNKNOWN_FIELDS" && isRecord(responseBody)
       ? optionalString(responseBody.error_message)
@@ -159,7 +180,7 @@ async function plaidPost(
       ? `A Plaid Sandbox respondeu em ${path} com ${errorCode}${errorMessage ? `: ${errorMessage}` : "."}`
       : `A Plaid Sandbox respondeu em ${path} com HTTP ${response.status}.`);
   }
-  throw new Error("A Plaid Sandbox ainda não preparou as transações. Tente novamente em instantes.");
+  throw new Error("A consulta à Plaid Sandbox excedeu o tempo limite. Tente novamente em instantes.");
 }
 
 async function createSandboxItem(clientId: string, secret: string): Promise<PlaidItemTokens> {

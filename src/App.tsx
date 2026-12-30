@@ -2,16 +2,16 @@ import { useEffect, useState } from "react";
 import demoData from "./data/financial-demo.json";
 import AnalyticsDashboard from "./components/AnalyticsDashboard";
 import AssistantPanel, { type ChatDataSource, type ChatMessage, type ChatSession } from "./components/AssistantPanel";
+import { clearChatSessions, loadChatSessions, saveChatSessions } from "./lib/chat/storage";
 import FinanceOverview, { type DashboardTab } from "./components/FinanceOverview";
 import MonthlyFlowPanel from "./components/MonthlyFlowPanel";
 import MatrixLogo from "./components/MatrixLogo";
 import PlaidSandboxPanel from "./components/PlaidSandboxPanel";
-import { answerQuestion, DEFAULT_FILTERS } from "./lib/finance/calculations";
-import { askBankAssistant, askPlaidSandbox, supabaseClient } from "./lib/supabase/client";
+import { answerQuestion, DEFAULT_FILTERS, periodMonths } from "./lib/finance/calculations";
+import { askBankAssistant, askPlaidSandbox } from "./lib/supabase/client";
 import type { FinanceDataset, FinanceFilters } from "./lib/finance/types";
 
 const dataset = demoData as FinanceDataset;
-const STORAGE_KEY = "matrix-bank-chat-history-v1";
 const ACTIVE_SESSION_KEY = "matrix-bank-active-chat-v1";
 const THEME_KEY = "matrix-bank-theme-v1";
 
@@ -41,24 +41,7 @@ function newSession(): ChatSession {
 }
 
 function readSessions(): ChatSession[] {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (!saved) return [newSession()];
-    const parsed: unknown = JSON.parse(saved);
-    if (
-      !Array.isArray(parsed) ||
-      parsed.length === 0 ||
-      !parsed.every((session) =>
-        session &&
-        typeof session.id === "string" &&
-        typeof session.title === "string" &&
-        Array.isArray(session.messages)
-      )
-    ) return [newSession()];
-    return parsed as ChatSession[];
-  } catch {
-    return [newSession()];
-  }
+  return loadChatSessions() ?? [newSession()];
 }
 
 export default function App() {
@@ -67,9 +50,7 @@ export default function App() {
     () => localStorage.getItem(ACTIVE_SESSION_KEY) ?? ""
   );
   const [filters, setFilters] = useState<FinanceFilters>(DEFAULT_FILTERS);
-  const [dataSource, setDataSource] = useState<ChatDataSource>(
-    () => supabaseClient ? "plaid" : "demo"
-  );
+  const [dataSource, setDataSource] = useState<ChatDataSource>("demo");
   const [loadingSessionId, setLoadingSessionId] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState("chat-main");
   const [theme, setTheme] = useState<ThemeName>(
@@ -80,7 +61,7 @@ export default function App() {
   const activeSession = sessions.find((session) => session.id === activeSessionId) ?? sessions[0];
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions.slice(0, 30)));
+    saveChatSessions(sessions);
   }, [sessions]);
 
   useEffect(() => {
@@ -102,41 +83,46 @@ export default function App() {
     setActiveSessionId(id);
   }
 
-  async function sendMessage(text: string) {
+  async function sendMessage(text: string, options?: { skipUserMessage?: boolean }) {
     if (!activeSession || !text.trim()) return;
     const sessionId = activeSession.id;
     const selectedDataSource = dataSource;
+    const cleanText = text.trim();
     const userMessage: ChatMessage = {
       id: createId(),
       role: "user",
       createdAt: new Date().toISOString(),
-      text: text.trim()
+      text: cleanText
     };
 
     setSessions((current) => current.map((session) => {
       if (session.id !== sessionId) return session;
-      const title = session.messages.length <= 1
-        ? text.trim().slice(0, 42)
+      const withUser = options?.skipUserMessage
+        ? session.messages
+        : [...session.messages, userMessage];
+      const title = !options?.skipUserMessage && session.messages.length <= 1
+        ? cleanText.slice(0, 42)
         : session.title;
       return {
         ...session,
         title,
-        updatedAt: userMessage.createdAt,
-        messages: [...session.messages, userMessage]
+        updatedAt: options?.skipUserMessage ? session.updatedAt : userMessage.createdAt,
+        messages: withUser
       };
     }));
     setLoadingSessionId(sessionId);
 
     try {
       const reply = selectedDataSource === "plaid"
-        ? await askPlaidSandbox(text).then(({ text: replyText, table }) => ({ text: replyText, table }))
+        ? await askPlaidSandbox(cleanText).then(({ text: replyText, table }) => ({ text: replyText, table }))
         : selectedDataSource === "bank"
-          ? await askBankAssistant(text)
-          : answerQuestion(text, dataset, filters);
+          ? await askBankAssistant(cleanText)
+          : answerQuestion(cleanText, dataset, filters);
       const assistantMessage: ChatMessage = {
         id: createId(),
         role: "assistant",
         createdAt: new Date().toISOString(),
+        source: selectedDataSource,
         ...reply
       };
       setSessions((current) => current.map((session) =>
@@ -153,7 +139,10 @@ export default function App() {
         id: createId(),
         role: "assistant",
         createdAt: new Date().toISOString(),
-        text: `Não foi possível consultar a Plaid Sandbox. ${error instanceof Error ? error.message : "Tente novamente."}`
+        source: selectedDataSource,
+        failed: true,
+        retryText: cleanText,
+        text: `Não foi possível consultar ${selectedDataSource === "bank" ? "a API do banco" : selectedDataSource === "plaid" ? "a Plaid Sandbox" : "o histórico local"}. ${error instanceof Error ? error.message : "Tente novamente."}`
       };
       setSessions((current) => current.map((session) =>
         session.id === sessionId
@@ -167,6 +156,28 @@ export default function App() {
     } finally {
       setLoadingSessionId((current) => current === sessionId ? null : current);
     }
+  }
+
+  function retryAnswer(text: string) {
+    if (!activeSession) return;
+    setSessions((current) => current.map((session) =>
+      session.id === activeSession.id
+        ? {
+            ...session,
+            messages: session.messages.filter(
+              (message) => !(message.role === "assistant" && message.failed)
+            )
+          }
+        : session
+    ));
+    void sendMessage(text, { skipUserMessage: true });
+  }
+
+  function clearHistory() {
+    if (!window.confirm("Apagar todo o histórico de conversas salvo neste navegador?")) return;
+    clearChatSessions();
+    setSessions([newSession()]);
+    setActiveSessionId("");
   }
 
   function navigateTo(section: string) {
@@ -196,6 +207,18 @@ export default function App() {
     weekday: "long", day: "numeric", month: "long", year: "numeric"
   }).format(now);
   const depositAccounts = dataset.accounts.filter((account) => account.classification === "asset").length;
+  const periodSet = periodMonths(filters.period, dataset);
+  const periodKeys = periodSet ? [...periodSet] : null;
+  const shortPeriod = (key: string) => {
+    const [year, month] = key.split("-").map(Number);
+    return new Intl.DateTimeFormat("pt-BR", { month: "short", year: "numeric" })
+      .format(new Date(year, month - 1, 1));
+  };
+  const assistantPeriodLabel = !periodKeys
+    ? "todo o período"
+    : periodKeys.length === 1
+      ? shortPeriod(periodKeys[0])
+      : `${shortPeriod(periodKeys[0])} – ${shortPeriod(periodKeys[periodKeys.length - 1])}`;
 
   return (
     <div className="app-shell">
@@ -285,6 +308,9 @@ export default function App() {
             onNewConversation={startConversation}
             onSelectConversation={selectConversation}
             onSendMessage={sendMessage}
+            onRetryMessage={retryAnswer}
+            onClearHistory={clearHistory}
+            periodLabel={assistantPeriodLabel}
             session={activeSession}
             sessions={sessions}
           />

@@ -130,6 +130,40 @@ describe("MatriX local financial sample", () => {
     expect(year.every((transaction) => transaction.date.startsWith("2026-"))).toBe(true);
   });
 
+  it("returns an explicit empty result when combined filters match nothing", () => {
+    const rows = filterTransactions(dataset, {
+      ...DEFAULT_FILTERS,
+      period: "current",
+      category: "Alimentação",
+      accountId: "eur-reserve",
+      search: "inexistente"
+    });
+    expect(rows).toHaveLength(0);
+  });
+
+  it("combines preset period with category and account filters", () => {
+    const rows = filterTransactions(dataset, {
+      ...DEFAULT_FILTERS,
+      period: "current",
+      category: "Alimentação",
+      accountId: "credit-brl"
+    });
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((transaction) =>
+      transaction.date.startsWith("2026-12") &&
+      transaction.category === "Alimentação" &&
+      transaction.accountId === "credit-brl"
+    )).toBe(true);
+  });
+
+  it("keeps currencies strictly isolated when filtering", () => {
+    const eur = filterTransactions(dataset, { ...DEFAULT_FILTERS, currency: "EUR" });
+    expect(eur.length).toBeGreaterThan(0);
+    expect(eur.every((transaction) => transaction.currency === "EUR")).toBe(true);
+    const usd = filterTransactions(dataset, { ...DEFAULT_FILTERS, currency: "USD" });
+    expect(usd.every((transaction) => transaction.currency === "USD")).toBe(true);
+  });
+
   it("uses the full dataset for monthly comparisons and reports only compared records", () => {
     const reply = answerQuestion("Compare meus gastos de novembro e dezembro", dataset, {
       ...DEFAULT_FILTERS,
