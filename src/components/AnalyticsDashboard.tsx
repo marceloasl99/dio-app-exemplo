@@ -16,6 +16,7 @@ const LINE_W = 760;
 const LINE_H = 210;
 const LINE_PAD_TOP = 14;
 const LINE_PAD_BOTTOM = 30;
+const CURRENCY_FLAGS: Record<Currency, string> = { BRL: "🇧🇷", USD: "🇺🇸", EUR: "🇪🇺" };
 
 interface AnalyticsDashboardProps {
   dataset: FinanceDataset;
@@ -69,6 +70,7 @@ export default function AnalyticsDashboard({ dataset }: AnalyticsDashboardProps)
   const [currency, setCurrency] = useState<Currency>("BRL");
   const [hoverMonth, setHoverMonth] = useState<number | null>(null);
   const [hoverSlice, setHoverSlice] = useState<number | null>(null);
+  const [openYear, setOpenYear] = useState<string | null>(null);
 
   const confirmed = useMemo(
     () => dataset.transactions.filter((transaction) => !transaction.pending),
@@ -186,8 +188,17 @@ export default function AnalyticsDashboard({ dataset }: AnalyticsDashboardProps)
   const hovered = hoverMonth !== null ? monthly[hoverMonth] : null;
 
   const currencySlices = useMemo(() => {
+    const expenseCounts = new Map<Currency, number>();
+    dataset.transactions.forEach((transaction) => {
+      if (transaction.pending || transaction.movementType !== "expense" || transaction.amountCents <= 0) return;
+      expenseCounts.set(transaction.currency, (expenseCounts.get(transaction.currency) ?? 0) + 1);
+    });
     const totals = summarizeTransactions(dataset.transactions)
-      .map((item) => ({ currency: item.currency, expenseCents: item.expenseCents }))
+      .map((item) => ({
+        currency: item.currency,
+        expenseCents: item.expenseCents,
+        count: expenseCounts.get(item.currency) ?? 0
+      }))
       .filter((item) => item.expenseCents > 0);
     const total = totals.reduce((sum, item) => sum + item.expenseCents, 0);
     let offset = 0;
@@ -265,14 +276,20 @@ export default function AnalyticsDashboard({ dataset }: AnalyticsDashboardProps)
           <HBars currency={currency} data={merchantRows} empty="Sem consumo confirmado nesta moeda." />
         </article>
 
-        <article className="insight-card">
+        <article className="insight-card insight-card-wide">
           <header className="insight-card-head">
             <h3>Gastos por ano</h3>
-            <span>Entradas × saídas</span>
+            <span>Entradas × saídas · clique em um ano para ver os 12 meses</span>
           </header>
           <div className="year-chart" role="img" aria-label={`Gastos por ano em ${currency}`}>
             {yearRows.map((row) => (
-              <div className="year-col" key={row.year}>
+              <button
+                aria-expanded={openYear === row.year}
+                className={openYear === row.year ? "year-col active" : "year-col"}
+                key={row.year}
+                onClick={() => setOpenYear((current) => (current === row.year ? null : row.year))}
+                type="button"
+              >
                 <div className="year-bars">
                   <span
                     className="year-bar inflow"
@@ -288,15 +305,40 @@ export default function AnalyticsDashboard({ dataset }: AnalyticsDashboardProps)
                     <span>Saídas: −{formatMoney(row.outflows, currency)}</span>
                     <span>Saldo: {formatMoney(row.inflows - row.outflows, currency)}</span>
                     <span>{row.count} registros · {row.months} meses · gasto médio {formatMoney(Math.round(row.expenses / Math.max(row.months, 1)), currency)}/mês</span>
+                    <span>Clique para ver os 12 meses</span>
                   </span>
                 </div>
-                <small>{row.year}</small>
-              </div>
+                <small>{row.year}{openYear === row.year ? " ▲" : " ▾"}</small>
+              </button>
             ))}
           </div>
+          {openYear && (
+            <div className="year-months" role="group" aria-label={`Meses de ${openYear} em ${currency}`}>
+              {monthly.filter((month) => month.month.startsWith(`${openYear}-`)).map((month) => {
+                const monthMax = Math.max(...monthly.filter((item) => item.month.startsWith(`${openYear}-`)).flatMap((item) => [item.inflowsCents, item.outflowsCents]), 1);
+                return (
+                  <div className="ym-col" key={month.month}>
+                    <div className="ym-bars">
+                      <span className="ym-bar inflow" style={{ height: `${Math.max((month.inflowsCents / monthMax) * 100, month.inflowsCents ? 5 : 0)}%` }} />
+                      <span className="ym-bar outflow" style={{ height: `${Math.max((month.outflowsCents / monthMax) * 100, month.outflowsCents ? 5 : 0)}%` }} />
+                      <span className="chart-tip">
+                        <strong>{monthName(month.month)}</strong>
+                        <span className="tip-income">Entradas: +{formatMoney(month.inflowsCents, currency)}</span>
+                        <span className="tip-expense">Saídas: −{formatMoney(month.outflowsCents, currency)}</span>
+                        <span>Saldo: {formatMoney(month.inflowsCents - month.outflowsCents, currency)}</span>
+                        <span>{month.count} registros confirmados</span>
+                      </span>
+                    </div>
+                    <small>{shortMonth(month.month)}</small>
+                  </div>
+                );
+              })}
+            </div>
+          )}
           <div className="insight-legend">
             <span><i className="legend-dot inflow" /> Entradas</span>
             <span><i className="legend-dot outflow" /> Saídas</span>
+            <span className="flow-legend-note">Passe o mouse para detalhes · clique num ano para expandir os meses</span>
           </div>
         </article>
 
@@ -347,9 +389,13 @@ export default function AnalyticsDashboard({ dataset }: AnalyticsDashboardProps)
                 key={slice.currency}
                 onMouseEnter={() => setHoverSlice(index)}
                 onMouseLeave={() => setHoverSlice(null)}
+                title={`${CURRENCY_FLAGS[slice.currency as Currency] ?? ""} ${slice.currency}: ${formatMoney(slice.expenseCents, slice.currency as Currency)} em ${slice.count} lançamento(s) de consumo`}
                 type="button"
               >
-                <i style={{ background: slice.color }} />{slice.currency} · {slice.share.toFixed(0)}%
+                <i style={{ background: slice.color }} />
+                {CURRENCY_FLAGS[slice.currency as Currency] ?? ""} {slice.currency}
+                <strong>{formatMoney(slice.expenseCents, slice.currency as Currency)}</strong>
+                <span>{slice.count} reg. · {slice.share.toFixed(0)}%</span>
               </button>
             ))}
           </div>

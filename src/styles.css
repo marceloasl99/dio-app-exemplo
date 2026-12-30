@@ -673,3 +673,21 @@ button.account-tile:hover, button.account-tile.selected-account { border-color: 
 .suggestion-group-items { display: flex; flex-wrap: wrap; gap: 6px; }
 .quick-prompts { display: grid; gap: 9px; max-height: 170px; overflow-y: auto; }
 .suggestions-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ===== Análises: ano expansível e legenda de moedas ===== */
+.year-col { border: 0; padding: 0 6px; color: inherit; background: transparent; font: inherit; cursor: pointer; }
+.year-col:hover small { color: var(--accent); }
+.year-col.active small { color: var(--accent); }
+.year-col.active .year-bars { outline: 1px dashed var(--accent); outline-offset: 4px; border-radius: 8px; }
+.year-months { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.ym-col { position: relative; display: flex; height: 74px; flex-direction: column; align-items: center; justify-content: flex-end; gap: 5px; }
+.ym-bars { position: relative; display: flex; align-items: flex-end; gap: 3px; width: 100%; height: 56px; }
+.ym-bar { display: block; width: 45%; border-radius: 3px 3px 0 0; }
+.ym-bar.inflow { background: linear-gradient(180deg, #34d399, #10b981); }
+.ym-bar.outflow { background: linear-gradient(180deg, #f87171, #ef4444); }
+.ym-col small { color: var(--muted); font-size: 7.5px; font-weight: 700; }
+.donut-legend-item strong { color: var(--ink); font-size: 8px; }
+.donut-legend-item span { color: var(--muted); font-size: 7.5px; }
+@media (max-width: 700px) {
+  .year-months { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
