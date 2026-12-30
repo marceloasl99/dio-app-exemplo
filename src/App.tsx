@@ -4,6 +4,7 @@ import AssistantPanel, { type ChatMessage, type ChatSession } from "./components
 import FinanceOverview from "./components/FinanceOverview";
 import PlaidSandboxPanel from "./components/PlaidSandboxPanel";
 import { answerQuestion, DEFAULT_FILTERS } from "./lib/finance/calculations";
+import { askPlaidSandbox, supabaseClient } from "./lib/supabase/client";
 import type { FinanceDataset, FinanceFilters } from "./lib/finance/types";
 
 const dataset = demoData as FinanceDataset;
@@ -55,6 +56,9 @@ export default function App() {
     () => localStorage.getItem(ACTIVE_SESSION_KEY) ?? ""
   );
   const [filters, setFilters] = useState<FinanceFilters>(DEFAULT_FILTERS);
+  const [dataSource, setDataSource] = useState<"demo" | "plaid">(
+    () => supabaseClient ? "plaid" : "demo"
+  );
   const [loadingSessionId, setLoadingSessionId] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState("chat-main");
 
@@ -78,9 +82,10 @@ export default function App() {
     setActiveSessionId(id);
   }
 
-  function sendMessage(text: string) {
+  async function sendMessage(text: string) {
     if (!activeSession || !text.trim()) return;
     const sessionId = activeSession.id;
+    const selectedDataSource = dataSource;
     const userMessage: ChatMessage = {
       id: createId(),
       role: "user",
@@ -102,8 +107,10 @@ export default function App() {
     }));
     setLoadingSessionId(sessionId);
 
-    window.setTimeout(() => {
-      const reply = answerQuestion(text, dataset, filters);
+    try {
+      const reply = selectedDataSource === "plaid"
+        ? await askPlaidSandbox(text).then(({ text: replyText, table }) => ({ text: replyText, table }))
+        : answerQuestion(text, dataset, filters);
       const assistantMessage: ChatMessage = {
         id: createId(),
         role: "assistant",
@@ -119,8 +126,25 @@ export default function App() {
             }
           : session
       ));
+    } catch (error) {
+      const assistantMessage: ChatMessage = {
+        id: createId(),
+        role: "assistant",
+        createdAt: new Date().toISOString(),
+        text: `Não foi possível consultar a Plaid Sandbox. ${error instanceof Error ? error.message : "Tente novamente."}`
+      };
+      setSessions((current) => current.map((session) =>
+        session.id === sessionId
+          ? {
+              ...session,
+              updatedAt: assistantMessage.createdAt,
+              messages: [...session.messages, assistantMessage]
+            }
+          : session
+      ));
+    } finally {
       setLoadingSessionId((current) => current === sessionId ? null : current);
-    }, 260);
+    }
   }
 
   function navigateTo(section: string) {
@@ -193,7 +217,9 @@ export default function App() {
 
         <div className="workspace-grid">
           <AssistantPanel
+            dataSource={dataSource}
             isLoading={loadingSessionId === activeSession.id}
+            onDataSourceChange={setDataSource}
             onNewConversation={startConversation}
             onSelectConversation={selectConversation}
             onSendMessage={sendMessage}

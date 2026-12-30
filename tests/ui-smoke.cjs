@@ -50,6 +50,11 @@ async function assertText(locator, text, message) {
     await assertText(page.locator(".balance-grid"), "Não informado", "Missing EUR available balance should not be inferred");
     await assertText(page.locator(".transaction-list"), "Mercado do Bairro", "Local transaction data did not render");
     await assertText(page.locator(".activity-title"), "504 movimentações", "Expected the full two-year dataset");
+    const dataSource = page.getByLabel("Fonte dos dados do chat");
+    await dataSource.selectOption("plaid");
+    await assertText(page.locator(".assistant-header"), "Plaid Sandbox · API sob demanda", "Plaid chat mode was not selected");
+    await assertText(page.locator(".quick-prompts"), "transporte nos últimos 12 meses", "Plaid-specific questions were not shown");
+    await dataSource.selectOption("demo");
     if (await page.locator(".month-chart").count() !== 2) {
       throw new Error("Expected one monthly chart group for each year");
     }

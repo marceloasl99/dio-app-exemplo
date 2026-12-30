@@ -31,8 +31,19 @@ interface PlaidTransaction {
   unofficialCurrencyCode: string | null;
 }
 
-interface PlaidApiError {
-  error_code?: string;
+interface PlaidItemTokens {
+  accessToken: string;
+  itemId: string;
+}
+
+interface DateRange {
+  start: string;
+  end: string;
+}
+
+interface CategoryTarget {
+  label: string;
+  prefix: string;
 }
 
 const defaultOrigins = [
@@ -151,12 +162,17 @@ async function plaidPost(
   throw new Error("A Plaid Sandbox ainda não preparou as transações. Tente novamente em instantes.");
 }
 
-async function createSandboxAccessToken(clientId: string, secret: string): Promise<string> {
+async function createSandboxItem(clientId: string, secret: string): Promise<PlaidItemTokens> {
   const publicTokenResponse = await plaidPost("/sandbox/public_token/create", {
     client_id: clientId,
     secret,
     institution_id: "ins_109508",
-    initial_products: ["transactions"]
+    initial_products: ["transactions"],
+    options: {
+      transactions: {
+        days_requested: 730
+      }
+    }
   });
   if (!isRecord(publicTokenResponse)) {
     throw new Error("A Plaid Sandbox não retornou um public token válido.");
@@ -170,7 +186,10 @@ async function createSandboxAccessToken(clientId: string, secret: string): Promi
   if (!isRecord(exchangeResponse)) {
     throw new Error("A Plaid Sandbox não retornou um access token válido.");
   }
-  return requiredString(exchangeResponse.access_token, "access_token");
+  return {
+    accessToken: requiredString(exchangeResponse.access_token, "access_token"),
+    itemId: requiredString(exchangeResponse.item_id, "item_id")
+  };
 }
 
 function parseAccountsResponse(value: unknown): PlaidAccount[] {
@@ -185,6 +204,289 @@ function parseTransactionsPage(value: unknown): { transactions: PlaidTransaction
   return {
     transactions: value.transactions.map(parseTransaction),
     total: value.total_transactions
+  };
+}
+
+function createSupabaseAdminClient(supabaseUrl: string) {
+  const rawSecretKeys = Deno.env.get("SUPABASE_SECRET_KEYS");
+  let secretKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  if (!secretKey && rawSecretKeys) {
+    let secretKeys: unknown;
+    try {
+      secretKeys = JSON.parse(rawSecretKeys);
+    } catch {
+      throw new Error("A configuração das chaves administrativas do Supabase é inválida.");
+    }
+    if (isRecord(secretKeys) && typeof secretKeys.default === "string") {
+      secretKey = secretKeys.default;
+    }
+  }
+  if (!secretKey) {
+    throw new Error("A chave administrativa padrão do Supabase não está configurada.");
+  }
+  return createClient(supabaseUrl, secretKey, {
+    auth: { autoRefreshToken: false, persistSession: false }
+  });
+}
+
+async function getOrCreateAccessToken(
+  adminClient: ReturnType<typeof createClient>,
+  userId: string,
+  clientId: string,
+  secret: string
+): Promise<string> {
+  const { data: savedItem, error: lookupError } = await adminClient
+    .from("plaid_items")
+    .select("access_token, created_at")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (lookupError) {
+    throw new Error("Não foi possível carregar a conexão Sandbox deste usuário. Confirme se as migrations do Supabase foram aplicadas.");
+  }
+
+  const itemAge = savedItem?.created_at
+    ? Date.now() - new Date(savedItem.created_at).getTime()
+    : Number.POSITIVE_INFINITY;
+  const refreshBeforeExpiry = 25 * 24 * 60 * 60 * 1000;
+  if (savedItem?.access_token && itemAge < refreshBeforeExpiry) return savedItem.access_token;
+
+  const newItem = await createSandboxItem(clientId, secret);
+  const now = new Date().toISOString();
+  const { error: saveError } = await adminClient
+    .from("plaid_items")
+    .upsert({
+      user_id: userId,
+      item_id: newItem.itemId,
+      access_token: newItem.accessToken,
+      created_at: now,
+      updated_at: now
+    }, { onConflict: "user_id" });
+  if (saveError) {
+    const { data: concurrentItem, error: retryError } = await adminClient
+      .from("plaid_items")
+      .select("item_id, access_token, created_at")
+      .eq("user_id", userId)
+      .maybeSingle();
+    const concurrentItemAge = concurrentItem?.created_at
+      ? Date.now() - new Date(concurrentItem.created_at).getTime()
+      : Number.POSITIVE_INFINITY;
+    if (
+      retryError ||
+      !concurrentItem?.access_token ||
+      concurrentItem.item_id === savedItem?.item_id ||
+      concurrentItemAge >= refreshBeforeExpiry
+    ) {
+      throw new Error("Não foi possível salvar a conexão Sandbox com segurança.");
+    }
+    return concurrentItem.access_token;
+  }
+  return newItem.accessToken;
+}
+
+function normalizeText(value: string): string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+}
+
+function resolveDateRange(question: string, now: Date): DateRange {
+  const normalized = normalizeText(question);
+  const end = isoDate(now);
+  if (normalized.includes("ano passado")) {
+    const previousYear = now.getUTCFullYear() - 1;
+    return { start: `${previousYear}-01-01`, end: `${previousYear}-12-31` };
+  }
+
+  const year = normalized.match(/\b20\d{2}\b/)?.[0];
+  if (year && !normalized.includes("meses") && !normalized.includes("ultimo ano")) {
+    return {
+      start: `${year}-01-01`,
+      end: year === String(now.getUTCFullYear()) ? end : `${year}-12-31`
+    };
+  }
+
+  const days = normalized.includes("24 meses") || normalized.includes("2 anos") || normalized.includes("dois anos")
+    ? 730
+    : normalized.includes("12 meses") || normalized.includes("ultimo ano")
+      ? 365
+      : 90;
+  const start = new Date(now);
+  start.setUTCDate(start.getUTCDate() - days + 1);
+  return { start: isoDate(start), end };
+}
+
+function categoryFromQuestion(question: string): CategoryTarget | null {
+  const normalized = normalizeText(question);
+  if (normalized.includes("transport")) return { label: "Transporte", prefix: "TRANSPORTATION" };
+  if (normalized.includes("aliment") || normalized.includes("comida")) {
+    return { label: "Alimentação", prefix: "FOOD_AND_DRINK" };
+  }
+  return null;
+}
+
+function categoryMatches(transaction: PlaidTransaction, target: CategoryTarget): boolean {
+  return (transaction.category ?? "").toUpperCase().includes(target.prefix);
+}
+
+function formatPlaidMoney(amount: number, currency: string | null): string {
+  if (currency && /^[A-Z]{3}$/.test(currency)) {
+    return new Intl.NumberFormat("pt-BR", { style: "currency", currency }).format(amount);
+  }
+  return `${amount.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${currency ? ` ${currency}` : ""}`;
+}
+
+function formatDateLabel(date: string): string {
+  return `${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(0, 4)}`;
+}
+
+async function fetchTransactions(
+  credentials: Record<string, string>,
+  period: DateRange
+): Promise<PlaidTransaction[]> {
+  const transactions: PlaidTransaction[] = [];
+  let offset = 0;
+  let total = 0;
+  do {
+    const response = await plaidPost("/transactions/get", {
+      ...credentials,
+      start_date: period.start,
+      end_date: period.end,
+      options: { count: pageSize, offset }
+    });
+    const page = parseTransactionsPage(response);
+    total = page.total;
+    transactions.push(...page.transactions);
+    offset += page.transactions.length;
+    if (transactions.length > maximumTransactionCount) {
+      throw new Error("O resultado excede o limite de segurança desta demonstração.");
+    }
+    if (page.transactions.length === 0 && offset < total) {
+      throw new Error("A paginação da API Plaid não avançou; a consulta foi interrompida.");
+    }
+  } while (offset < total);
+  return transactions;
+}
+
+function answerPlaidQuestion(
+  question: string,
+  accounts: PlaidAccount[],
+  transactions: PlaidTransaction[],
+  period: DateRange
+): { text: string; table?: Array<Record<string, string>> } {
+  const normalized = normalizeText(question);
+  const periodLabel = `${formatDateLabel(period.start)} a ${formatDateLabel(period.end)}`;
+  const accountsById = new Map(accounts.map((account) => [account.accountId, account.name]));
+
+  if (normalized.includes("conta") || normalized.includes("saldo")) {
+    return {
+      text: `Plaid Sandbox: consultei ${accounts.length} contas no período de referência ${periodLabel}. Estes são dados sintéticos de teste, não uma conexão bancária real.`,
+      table: accounts.map((account) => ({
+        Conta: account.name,
+        Tipo: `${account.type}${account.subtype ? ` / ${account.subtype}` : ""}`,
+        Saldo: formatPlaidMoney(account.balances.current ?? 0, account.balances.isoCurrencyCode),
+        Disponível: account.balances.available === null
+          ? "Não informado"
+          : formatPlaidMoney(account.balances.available, account.balances.isoCurrencyCode),
+        Moeda: account.balances.isoCurrencyCode ?? account.balances.unofficialCurrencyCode ?? "Não informada"
+      }))
+    };
+  }
+
+  if (normalized.includes("ultima") || normalized.includes("transac") || normalized.includes("extrato")) {
+    const latest = [...transactions]
+      .sort((left, right) => right.date.localeCompare(left.date) || right.transactionId.localeCompare(left.transactionId))
+      .slice(0, 5);
+    return {
+      text: `Plaid Sandbox: analisei ${transactions.length} transações no período ${periodLabel}; abaixo estão as cinco mais recentes. Pendências estão identificadas e não compõem os totais.`,
+      table: latest.map((transaction) => ({
+        Data: transaction.date,
+        Descrição: transaction.merchantName ?? transaction.name,
+        Conta: accountsById.get(transaction.accountId) ?? "Conta",
+        Categoria: transaction.category ?? "Não informada",
+        Situação: transaction.pending ? "Pendente" : "Confirmada",
+        Valor: `${transaction.amount > 0 ? "−" : "+"}${formatPlaidMoney(Math.abs(transaction.amount), transaction.isoCurrencyCode ?? transaction.unofficialCurrencyCode)}`
+      }))
+    };
+  }
+
+  const target = categoryFromQuestion(question);
+  const asksCategorySummary = normalized.includes("categoria");
+  if (!target && !asksCategorySummary) {
+    return {
+      text: "Ainda não consigo responder essa pergunta usando a API. Tente consultar saldos, as cinco últimas transações, gastos com transporte/alimentação ou um resumo por categoria."
+    };
+  }
+
+  const matching = transactions.filter((transaction) =>
+    !transaction.pending &&
+    transaction.amount !== 0 &&
+    (target
+      ? categoryMatches(transaction, target)
+      : Boolean(transaction.category) && !/TRANSFER|LOAN_PAYMENT|CREDIT_CARD_PAYMENT/i.test(transaction.category ?? ""))
+  );
+  const pendingMatches = transactions.filter((transaction) =>
+    transaction.pending &&
+    (target ? categoryMatches(transaction, target) : Boolean(transaction.category))
+  );
+  const currencies = [...new Set(matching.map((transaction) =>
+    transaction.isoCurrencyCode ?? transaction.unofficialCurrencyCode ?? "Não informada"
+  ))];
+  const title = target?.label ?? "Todas as categorias";
+
+  if (asksCategorySummary && !target) {
+    const grouped = new Map<string, { outflows: number; credits: number; count: number }>();
+    for (const transaction of matching) {
+      const currency = transaction.isoCurrencyCode ?? transaction.unofficialCurrencyCode ?? "Não informada";
+      const key = `${transaction.category ?? "Não informada"}|${currency}`;
+      const current = grouped.get(key) ?? { outflows: 0, credits: 0, count: 0 };
+      if (transaction.amount > 0) current.outflows += transaction.amount;
+      else current.credits += Math.abs(transaction.amount);
+      current.count += 1;
+      grouped.set(key, current);
+    }
+    const table = [...grouped.entries()]
+      .map(([key, values]) => {
+        const [category, currency] = key.split("|");
+        return {
+          category,
+          currency,
+          ...values,
+          net: values.outflows - values.credits
+        };
+      })
+      .sort((left, right) => right.net - left.net)
+      .slice(0, 10)
+      .map((entry) => ({
+        Categoria: entry.category,
+        Moeda: entry.currency,
+        "Saídas confirmadas": formatPlaidMoney(entry.outflows, entry.currency),
+        "Créditos/devoluções": formatPlaidMoney(entry.credits, entry.currency),
+        "Gasto líquido": formatPlaidMoney(entry.net, entry.currency),
+        Registros: String(entry.count)
+      }));
+    return {
+      text: `Plaid Sandbox: resumo por categoria entre ${periodLabel}; ${transactions.length} transações analisadas, ${matching.length} confirmadas incluídas e ${pendingMatches.length} pendentes excluídas. Valores permanecem separados por moeda.`,
+      table
+    };
+  }
+
+  const table = currencies.map((currency) => {
+    const rows = matching.filter((transaction) =>
+      (transaction.isoCurrencyCode ?? transaction.unofficialCurrencyCode ?? "Não informada") === currency
+    );
+    const outflows = rows.filter((transaction) => transaction.amount > 0)
+      .reduce((sum, transaction) => sum + transaction.amount, 0);
+    const credits = rows.filter((transaction) => transaction.amount < 0)
+      .reduce((sum, transaction) => sum + Math.abs(transaction.amount), 0);
+    return {
+      Moeda: currency,
+      "Saídas confirmadas": formatPlaidMoney(outflows, currency),
+      "Créditos/devoluções": formatPlaidMoney(credits, currency),
+      "Gasto líquido": formatPlaidMoney(outflows - credits, currency),
+      Registros: String(rows.length)
+    };
+  });
+  return {
+    text: `Plaid Sandbox: gastos em ${title} entre ${periodLabel}; analisei ${transactions.length} transações disponíveis no período, incluí ${matching.length} registros confirmados dessa categoria e excluí ${pendingMatches.length} pendentes. Créditos/devoluções são mostrados separadamente; moedas não são convertidas. Categorias ausentes não entram no total.`,
+    table
   };
 }
 
@@ -247,46 +549,56 @@ Deno.serve(async (request: Request): Promise<Response> => {
   }
 
   try {
+    let requestBody: unknown;
+    try {
+      requestBody = await request.json();
+    } catch {
+      return jsonResponse({ message: "O corpo da solicitação deve ser JSON válido." }, 400, origin);
+    }
+    if (!isRecord(requestBody)) {
+      return jsonResponse({ message: "O corpo da solicitação deve ser um objeto JSON." }, 400, origin);
+    }
+    if (requestBody.question !== undefined && typeof requestBody.question !== "string") {
+      return jsonResponse({ message: "A pergunta deve ser enviada como texto." }, 400, origin);
+    }
+    const question = typeof requestBody.question === "string" ? requestBody.question.trim() : "";
+    if (question.length > 500) {
+      return jsonResponse({ message: "A pergunta deve ter no máximo 500 caracteres." }, 400, origin);
+    }
+
     const now = new Date();
-    const start = new Date(now);
-    start.setUTCDate(start.getUTCDate() - 89);
-    const periodStart = isoDate(start);
-    const periodEnd = isoDate(now);
-    const accessToken = await createSandboxAccessToken(clientId, secret);
+    const period = resolveDateRange(question, now);
+    const adminClient = createSupabaseAdminClient(supabaseUrl);
+    const accessToken = await getOrCreateAccessToken(adminClient, authData.user.id, clientId, secret);
     const credentials = { client_id: clientId, secret, access_token: accessToken };
     const accountResponse = await plaidPost("/accounts/get", credentials);
     const accounts = parseAccountsResponse(accountResponse);
+    const normalizedQuestion = normalizeText(question);
+    const accountsOnly = question.length > 0 &&
+      (normalizedQuestion.includes("conta") || normalizedQuestion.includes("saldo"));
+    const transactions = question.length > 0 && accountsOnly
+      ? []
+      : await fetchTransactions(credentials, period);
+    const queriedAt = new Date().toISOString();
 
-    const transactions: PlaidTransaction[] = [];
-    let offset = 0;
-    let total = 0;
-    do {
-      const pageResponse = await plaidPost("/transactions/get", {
-        ...credentials,
-        start_date: periodStart,
-        end_date: periodEnd,
-        options: {
-          count: pageSize,
-          offset
-        }
-      });
-      const page = parseTransactionsPage(pageResponse);
-      total = page.total;
-      transactions.push(...page.transactions);
-      offset += page.transactions.length;
-      if (transactions.length > maximumTransactionCount) {
-        return jsonResponse({ message: "O resultado excede o limite de segurança desta demonstração." }, 413, origin);
-      }
-      if (page.transactions.length === 0 && offset < total) {
-        throw new Error("A paginação da API Plaid não avançou; a consulta foi interrompida.");
-      }
-    } while (offset < total);
+    if (question) {
+      const answer = answerPlaidQuestion(question, accounts, transactions, period);
+      return jsonResponse({
+        source: "Plaid Sandbox",
+        periodStart: period.start,
+        periodEnd: period.end,
+        queriedAt,
+        totalTransactions: transactions.length,
+        text: answer.text,
+        table: answer.table ?? []
+      }, 200, origin);
+    }
 
     return jsonResponse({
       source: "Plaid Sandbox",
-      periodStart,
-      periodEnd,
-      queriedAt: new Date().toISOString(),
+      periodStart: period.start,
+      periodEnd: period.end,
+      queriedAt,
       totalTransactions: transactions.length,
       accounts,
       transactions
@@ -295,6 +607,6 @@ Deno.serve(async (request: Request): Promise<Response> => {
     const message = error instanceof Error
       ? error.message
       : "Não foi possível consultar a Plaid Sandbox.";
-    return jsonResponse({ message }, 502, origin);
+    return jsonResponse({ message }, message.includes("limite de segurança") ? 413 : 502, origin);
   }
 });

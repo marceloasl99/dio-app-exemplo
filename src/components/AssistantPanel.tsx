@@ -17,31 +17,44 @@ export interface ChatSession {
 interface AssistantPanelProps {
   session: ChatSession;
   sessions: ChatSession[];
+  dataSource: "demo" | "plaid";
   onNewConversation: () => void;
+  onDataSourceChange: (source: "demo" | "plaid") => void;
   onSelectConversation: (id: string) => void;
   onSendMessage: (text: string) => void;
   isLoading: boolean;
 }
 
-const suggestions = [
+const demoSuggestions = [
+  "Mostrar minhas contas",
+  "Consultar meus saldos",
+  "Quanto gastei com alimentação?",
+  "Comparar os gastos por categoria em 2025 e 2026",
+  "Mostrar visão dos últimos 24 meses"
+];
+
+const plaidSuggestions = [
   "Mostrar minhas contas",
   "Consultar meus saldos",
   "Ver minhas 5 últimas transações",
-  "Quanto gastei com alimentação?",
-  "Resumir minhas movimentações por categoria",
-  "Mostrar visão dos últimos 24 meses"
+  "Quanto gastei com transporte nos últimos 12 meses?",
+  "Quanto gastei com alimentação no último ano?",
+  "Resumir minhas movimentações por categoria"
 ];
 
 export default function AssistantPanel({
   session,
   sessions,
+  dataSource,
   onNewConversation,
+  onDataSourceChange,
   onSelectConversation,
   onSendMessage,
   isLoading
 }: AssistantPanelProps) {
   const [draft, setDraft] = useState("");
   const messageListRef = useRef<HTMLDivElement>(null);
+  const suggestions = dataSource === "plaid" ? plaidSuggestions : demoSuggestions;
 
   useEffect(() => {
     messageListRef.current?.scrollTo({
@@ -76,12 +89,26 @@ export default function AssistantPanel({
           <div className="assistant-avatar">M</div>
           <div>
             <h2>MatriX IA</h2>
-            <p><span className="local-dot" /> Respostas calculadas localmente</p>
+            <p><span className="local-dot" />{dataSource === "plaid" ? "Plaid Sandbox · API sob demanda" : "Histórico fictício · resposta local"}</p>
           </div>
         </div>
-        <button className="button button-quiet" onClick={onNewConversation} type="button">
-          <span aria-hidden="true">＋</span> Nova conversa
-        </button>
+        <div className="assistant-controls">
+          <label className="source-picker">
+            <span>FONTE</span>
+            <select
+              aria-label="Fonte dos dados do chat"
+              disabled={isLoading}
+              onChange={(event) => onDataSourceChange(event.target.value as "demo" | "plaid")}
+              value={dataSource}
+            >
+              <option value="demo">Histórico fictício</option>
+              <option value="plaid">Plaid Sandbox (API)</option>
+            </select>
+          </label>
+          <button className="button button-quiet" onClick={onNewConversation} type="button">
+            <span aria-hidden="true">＋</span> Nova conversa
+          </button>
+        </div>
       </header>
 
       <div className="chat-thread" ref={messageListRef} aria-live="polite">
@@ -127,7 +154,11 @@ export default function AssistantPanel({
         {isLoading && (
           <div className="chat-message assistant loading-message" role="status">
             <div className="message-avatar">M</div>
-            <div className="message-content"><p className="message-text">Analisando o extrato local…</p></div>
+            <div className="message-content"><p className="message-text">
+              {dataSource === "plaid"
+                ? "AGUARDE — consultando a Plaid Sandbox e analisando o período solicitado…"
+                : "Analisando o histórico local fictício…"}
+            </p></div>
           </div>
         )}
       </div>

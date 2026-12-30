@@ -38,3 +38,13 @@ export interface PlaidSandboxResponse {
   accounts: PlaidSandboxAccount[];
   transactions: PlaidSandboxTransaction[];
 }
+
+export interface PlaidChatResponse {
+  source: "Plaid Sandbox";
+  periodStart: string;
+  periodEnd: string;
+  queriedAt: string;
+  totalTransactions: number;
+  text: string;
+  table: Array<Record<string, string>>;
+}

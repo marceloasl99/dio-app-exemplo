@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import type { PlaidSandboxResponse } from "../plaid/types";
+import type { PlaidChatResponse, PlaidSandboxResponse } from "../plaid/types";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
@@ -14,7 +14,7 @@ export const supabaseClient = supabaseUrl && supabaseAnonKey
     })
   : null;
 
-export async function fetchPlaidSandboxData(): Promise<PlaidSandboxResponse> {
+async function invokePlaid<T>(body: Record<string, string>): Promise<T> {
   if (!supabaseClient) {
     throw new Error("Configure VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY para habilitar a consulta Sandbox.");
   }
@@ -29,8 +29,8 @@ export async function fetchPlaidSandboxData(): Promise<PlaidSandboxResponse> {
     }
   }
 
-  const { data, error } = await supabaseClient.functions.invoke<PlaidSandboxResponse>("plaid-sandbox-data", {
-    body: {}
+  const { data, error } = await supabaseClient.functions.invoke<T>("plaid-sandbox-data", {
+    body
   });
   if (error) {
     const context = "context" in error ? error.context : null;
@@ -44,4 +44,12 @@ export async function fetchPlaidSandboxData(): Promise<PlaidSandboxResponse> {
   }
   if (!data) throw new Error("O backend Plaid Sandbox retornou uma resposta vazia.");
   return data;
+}
+
+export function fetchPlaidSandboxData(): Promise<PlaidSandboxResponse> {
+  return invokePlaid({});
+}
+
+export function askPlaidSandbox(question: string): Promise<PlaidChatResponse> {
+  return invokePlaid({ question });
 }
