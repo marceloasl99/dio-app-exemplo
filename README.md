@@ -4,6 +4,12 @@ Aplicação educacional de banco fictício com chat financeiro em português. O 
 
 > **Demonstração · Dados fictícios.** Nenhum banco ou API financeira está conectado. Os dados não pertencem a clientes reais e não são respostas da Plaid ou da Pluggy.
 
+## Demo online
+
+**https://marceloasl99.github.io/dio-app-exemplo/**
+
+Publicado via GitHub Pages (branch `gh-pages`, build estático do Vite).
+
 ## Entrega e escopo
 
 - **Interface:** React, TypeScript e Vite; chat e resumo financeiro em uma aplicação responsiva.
