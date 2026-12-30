@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import {
   summarizeTransactions,
   topCategories,
@@ -9,17 +9,22 @@ import type { Currency, FinanceDataset } from "../lib/finance/types";
 
 const CURRENCIES: Currency[] = ["BRL", "USD", "EUR"];
 const PALETTE = [
-  "#6366f1", "#f59e0b", "#10b981", "#ef4444", "#8b5cf6",
-  "#06b6d4", "#f97316", "#ec4899", "#84cc16", "#eab308"
+  "#0e6b52", "#2563eb", "#d97706", "#7c3aed", "#0891b2",
+  "#dc2626", "#db2777", "#65a30d", "#ea580c", "#4f46e5"
 ];
-const LINE_W = 760;
-const LINE_H = 210;
-const LINE_PAD_TOP = 14;
-const LINE_PAD_BOTTOM = 30;
+const LINE_W = 780;
+const LINE_H = 228;
+const LINE_PAD_LEFT = 62;
+const LINE_PAD_RIGHT = 12;
+const LINE_PAD_TOP = 16;
+const LINE_PAD_BOTTOM = 32;
 const CURRENCY_FLAGS: Record<Currency, string> = { BRL: "🇧🇷", USD: "🇺🇸", EUR: "🇪🇺" };
 
 interface AnalyticsDashboardProps {
   dataset: FinanceDataset;
+  onOpenMonth?: (month: string) => void;
+  onSelectCategory?: (category: string, currency: Currency) => void;
+  onSelectAccount?: (accountId: string) => void;
 }
 
 function shortMonth(month: string): string {
@@ -28,8 +33,22 @@ function shortMonth(month: string): string {
     .format(new Date(year, monthNumber - 1, 1));
 }
 
+function compactMoney(cents: number, currency: Currency): string {
+  const value = cents / 100;
+  const symbol = currency === "BRL" ? "R$" : currency === "USD" ? "US$" : "€";
+  if (Math.abs(value) >= 1000) {
+    return `${symbol} ${(value / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}k`;
+  }
+  return `${symbol} ${value.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}`;
+}
+
 function pct(part: number, total: number): string {
   return total > 0 ? `${((part / total) * 100).toFixed(1).replace(".", ",")}%` : "—";
+}
+
+function signedPct(value: number): string {
+  const rounded = Math.round(value * 10) / 10;
+  return `${rounded >= 0 ? "+" : ""}${rounded.toFixed(1).replace(".", ",")}%`;
 }
 
 interface BarDatum {
@@ -37,7 +56,10 @@ interface BarDatum {
   amountCents: number;
   count: number;
   color: string;
+  subtitle?: string;
   extra?: string;
+  metaLines: string[];
+  onClick?: () => void;
 }
 
 function HBars({ data, currency, empty }: { data: BarDatum[]; currency: Currency; empty: string }) {
@@ -45,28 +67,58 @@ function HBars({ data, currency, empty }: { data: BarDatum[]; currency: Currency
   if (!data.length) return <p className="insight-empty">{empty}</p>;
   return (
     <div className="hbar-list">
-      {data.map((item, index) => (
-        <div className="hbar-row" key={`${item.label}-${index}`}>
-          <span className="hbar-label" title={item.label}>{item.label}</span>
-          <span className="hbar-track">
-            <span
-              className="hbar-fill"
-              style={{ width: `${Math.max((item.amountCents / max) * 100, 2)}%`, background: item.color }}
-            />
-          </span>
-          <span className="hbar-value">{formatMoney(item.amountCents, currency)}</span>
-          <span className="chart-tip">
-            <strong>{item.label}</strong>
-            <span>Total: {formatMoney(item.amountCents, currency)}</span>
-            <span>{item.count} registro(s){item.extra ? ` · ${item.extra}` : ""}</span>
-          </span>
-        </div>
-      ))}
+      {data.map((item, index) => {
+        const content = (
+          <>
+            <span className="hbar-label" title={item.label}>{item.label}</span>
+            <span className="hbar-track">
+              <span
+                className="hbar-fill"
+                style={{ width: `${Math.max((item.amountCents / max) * 100, 2)}%`, background: item.color }}
+              />
+            </span>
+            <span className="hbar-value">{formatMoney(item.amountCents, currency)}</span>
+            <span className="chart-tip" role="tooltip">
+              <strong>{item.label}</strong>
+              {item.subtitle && <span className="tip-sub">{item.subtitle}</span>}
+              <span>Total: {formatMoney(item.amountCents, currency)}{item.extra ? ` (${item.extra})` : ""}</span>
+              {item.metaLines.map((line) => (
+                <span key={line}>{line}</span>
+              ))}
+              {item.onClick && <span className="tip-hint-inline">Clique para ver no extrato</span>}
+            </span>
+          </>
+        );
+        if (item.onClick) {
+          return (
+            <button
+              className="hbar-row hbar-row-interactive"
+              key={`${item.label}-${index}`}
+              onClick={item.onClick}
+              type="button"
+            >
+              {content}
+            </button>
+          );
+        }
+        return (
+          <div className="hbar-row" key={`${item.label}-${index}`} tabIndex={0}>
+            {content}
+          </div>
+        );
+      })}
     </div>
   );
 }
 
-export default function AnalyticsDashboard({ dataset }: AnalyticsDashboardProps) {
+export default function AnalyticsDashboard({
+  dataset,
+  onOpenMonth,
+  onSelectCategory,
+  onSelectAccount
+}: AnalyticsDashboardProps) {
+  const rawId = useId();
+  const gradientId = `ad-${rawId.replace(/:/g, "")}-in`;
   const [currency, setCurrency] = useState<Currency>("BRL");
   const [hoverMonth, setHoverMonth] = useState<number | null>(null);
   const [hoverSlice, setHoverSlice] = useState<number | null>(null);
@@ -80,21 +132,49 @@ export default function AnalyticsDashboard({ dataset }: AnalyticsDashboardProps)
     () => confirmed.filter((transaction) => transaction.currency === currency),
     [confirmed, currency]
   );
+  const totalMonthCount = useMemo(
+    () => Math.max(transactionsByMonth(dataset.transactions, currency).length, 1),
+    [dataset.transactions, currency]
+  );
 
   const categoryRows = useMemo(() => {
     const all = topCategories(scoped, currency);
     const total = all.reduce((sum, item) => sum + item.amountCents, 0);
+    const topMerchantsByCat = new Map<string, Map<string, number>>();
+    scoped
+      .filter((transaction) => transaction.movementType === "expense" && transaction.amountCents > 0)
+      .forEach((transaction) => {
+        const merchantMap = topMerchantsByCat.get(transaction.category) ?? new Map<string, number>();
+        merchantMap.set(
+          transaction.description,
+          (merchantMap.get(transaction.description) ?? 0) + transaction.amountCents
+        );
+        topMerchantsByCat.set(transaction.category, merchantMap);
+      });
+
     return {
       total,
-      top: all.slice(0, 7).map((item, index) => ({
-        label: item.category,
-        amountCents: item.amountCents,
-        count: item.count,
-        color: PALETTE[index % PALETTE.length],
-        extra: pct(item.amountCents, total)
-      }))
+      top: all.slice(0, 7).map((item, index) => {
+        const merchantMap = topMerchantsByCat.get(item.category);
+        const topMerchant = merchantMap
+          ? [...merchantMap.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+          : undefined;
+        const ticketMedio = Math.round(item.amountCents / Math.max(item.count, 1));
+        return {
+          label: item.category,
+          amountCents: item.amountCents,
+          count: item.count,
+          color: PALETTE[index % PALETTE.length],
+          extra: pct(item.amountCents, total),
+          metaLines: [
+            `${item.count} registro(s) · ticket médio ${formatMoney(ticketMedio, currency)}`,
+            ...(topMerchant ? [`Maior local: ${topMerchant}`] : [])
+          ],
+          onClick: onSelectCategory ? () => onSelectCategory(item.category, currency) : undefined
+        };
+      })
     };
-  }, [scoped, currency]);
+  }, [scoped, currency, onSelectCategory]);
 
   const incomeRows = useMemo(() => {
     const totals = new Map<string, { amountCents: number; count: number }>();
@@ -106,24 +186,36 @@ export default function AnalyticsDashboard({ dataset }: AnalyticsDashboardProps)
         current.count += 1;
         totals.set(transaction.category, current);
       });
-    return [...totals.entries()]
-      .map(([label, value]) => ({ label, ...value }))
+    const list = [...totals.entries()].map(([label, value]) => ({ label, ...value }));
+    const total = list.reduce((sum, item) => sum + item.amountCents, 0);
+    return list
       .sort((a, b) => b.amountCents - a.amountCents)
       .slice(0, 5)
       .map((item, index) => ({
         label: item.label,
         amountCents: item.amountCents,
         count: item.count,
-        color: PALETTE[(index + 4) % PALETTE.length]
+        color: PALETTE[(index + 4) % PALETTE.length],
+        extra: pct(item.amountCents, total),
+        metaLines: [
+          `${item.count} crédito(s) confirmado(s)`,
+          `Média mensal (${totalMonthCount}m): ${formatMoney(Math.round(item.amountCents / totalMonthCount), currency)}`
+        ]
       }));
-  }, [scoped, currency]);
+  }, [scoped, currency, totalMonthCount]);
 
   const merchantRows = useMemo(() => {
-    const totals = new Map<string, { amountCents: number; count: number }>();
+    const totals = new Map<string, { amountCents: number; count: number; category: string }>();
+    let totalExpenses = 0;
     scoped
       .filter((transaction) => transaction.movementType === "expense" && transaction.amountCents > 0)
       .forEach((transaction) => {
-        const current = totals.get(transaction.description) ?? { amountCents: 0, count: 0 };
+        totalExpenses += transaction.amountCents;
+        const current = totals.get(transaction.description) ?? {
+          amountCents: 0,
+          count: 0,
+          category: transaction.category
+        };
         current.amountCents += transaction.amountCents;
         current.count += 1;
         totals.set(transaction.description, current);
@@ -134,9 +226,14 @@ export default function AnalyticsDashboard({ dataset }: AnalyticsDashboardProps)
       .slice(0, 6)
       .map((item, index) => ({
         label: item.label,
+        subtitle: item.category,
         amountCents: item.amountCents,
         count: item.count,
-        color: PALETTE[(index + 2) % PALETTE.length]
+        color: PALETTE[(index + 2) % PALETTE.length],
+        extra: pct(item.amountCents, totalExpenses),
+        metaLines: [
+          `${item.count} compra(s) · ticket médio ${formatMoney(Math.round(item.amountCents / Math.max(item.count, 1)), currency)}`
+        ]
       }));
   }, [scoped, currency]);
 
@@ -152,7 +249,7 @@ export default function AnalyticsDashboard({ dataset }: AnalyticsDashboardProps)
       current.months.add(transaction.date.slice(0, 7));
       years.set(year, current);
     });
-    return [...years.entries()]
+    const ordered = [...years.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([year, value]) => ({
         year,
@@ -162,6 +259,21 @@ export default function AnalyticsDashboard({ dataset }: AnalyticsDashboardProps)
         count: value.count,
         months: value.months.size
       }));
+    return ordered.map((row, index) => {
+      const previous = index > 0 ? ordered[index - 1] : null;
+      const yoyExpense = previous && previous.expenses > 0
+        ? ((row.expenses - previous.expenses) / previous.expenses) * 100
+        : null;
+      const net = row.inflows - row.outflows;
+      const savingsPct = row.inflows > 0 ? (net / row.inflows) * 100 : null;
+      return {
+        ...row,
+        net,
+        savingsPct,
+        previousYear: previous?.year ?? null,
+        yoyExpense
+      };
+    });
   }, [scoped]);
 
   const monthly = useMemo(
@@ -169,12 +281,16 @@ export default function AnalyticsDashboard({ dataset }: AnalyticsDashboardProps)
     [dataset.transactions, currency]
   );
 
+  const plotLeft = LINE_PAD_LEFT;
+  const plotRight = LINE_W - LINE_PAD_RIGHT;
+  const plotWidth = plotRight - plotLeft;
   const plotTop = LINE_PAD_TOP;
   const plotBottom = LINE_H - LINE_PAD_BOTTOM;
+  const slotWidth = monthly.length ? plotWidth / monthly.length : plotWidth;
   const maxValue = Math.max(...monthly.flatMap((month) => [month.inflowsCents, month.outflowsCents]), 1);
   const linePoints = (pick: (month: (typeof monthly)[number]) => number) =>
     monthly.map((month, index) => ({
-      x: ((index + 0.5) / monthly.length) * LINE_W,
+      x: plotLeft + (index + 0.5) * slotWidth,
       y: plotTop + (1 - pick(month) / maxValue) * (plotBottom - plotTop),
       month
     }));
@@ -186,7 +302,19 @@ export default function AnalyticsDashboard({ dataset }: AnalyticsDashboardProps)
     ? `${toPath(inflowPoints)} L${inflowPoints.at(-1)!.x.toFixed(1)},${plotBottom} L${inflowPoints[0].x.toFixed(1)},${plotBottom} Z`
     : "";
   const hovered = hoverMonth !== null ? monthly[hoverMonth] : null;
+  const prevHovered = hoverMonth !== null && hoverMonth > 0 ? monthly[hoverMonth - 1] : null;
+  const hoveredNet = hovered ? hovered.inflowsCents - hovered.outflowsCents : 0;
+  const hoveredSavings = hovered && hovered.inflowsCents > 0
+    ? (hoveredNet / hovered.inflowsCents) * 100
+    : null;
+  const hoveredMom = hovered && prevHovered && prevHovered.outflowsCents > 0
+    ? ((hovered.outflowsCents - prevHovered.outflowsCents) / prevHovered.outflowsCents) * 100
+    : null;
+  const hoveredLeftPct = hoverMonth !== null && inflowPoints[hoverMonth]
+    ? Math.min(Math.max((inflowPoints[hoverMonth].x / LINE_W) * 100, 15), 85)
+    : 50;
 
+  // Donut honesto: fatias proporcionais à quantidade de lançamentos de consumo (sem somar moedas diferentes!)
   const currencySlices = useMemo(() => {
     const expenseCounts = new Map<Currency, number>();
     dataset.transactions.forEach((transaction) => {
@@ -199,23 +327,34 @@ export default function AnalyticsDashboard({ dataset }: AnalyticsDashboardProps)
         expenseCents: item.expenseCents,
         count: expenseCounts.get(item.currency) ?? 0
       }))
-      .filter((item) => item.expenseCents > 0);
-    const total = totals.reduce((sum, item) => sum + item.expenseCents, 0);
+      .filter((item) => item.count > 0);
+    const totalCount = totals.reduce((sum, item) => sum + item.count, 0);
     let offset = 0;
     return totals.map((item, index) => {
-      const share = total > 0 ? (item.expenseCents / total) * 100 : 0;
-      const slice = { ...item, share, offset, color: PALETTE[(index + 6) % PALETTE.length] };
+      const share = totalCount > 0 ? (item.count / totalCount) * 100 : 0;
+      const ticketMedio = Math.round(item.expenseCents / Math.max(item.count, 1));
+      const slice = {
+        ...item,
+        share,
+        ticketMedio,
+        offset,
+        color: PALETTE[(index * 2) % PALETTE.length]
+      };
       offset += share;
       return slice;
     });
   }, [dataset.transactions]);
-  const donutTotal = currencySlices.reduce((sum, item) => sum + item.expenseCents, 0);
+  const totalExpenseRecords = currencySlices.reduce((sum, item) => sum + item.count, 0);
 
   const accountRows = useMemo(() => {
     const max = Math.max(...dataset.accounts.map((account) => Math.abs(account.balanceCents)), 1);
     return dataset.accounts
       .map((account) => ({
         account,
+        deltaCents: account.balanceCents - account.openingBalanceCents,
+        limitUsagePct: account.creditLimitCents && account.creditLimitCents > 0
+          ? Math.round((account.balanceCents / account.creditLimitCents) * 100)
+          : null,
         width: Math.max((Math.abs(account.balanceCents) / max) * 100, 3)
       }))
       .sort((a, b) => Math.abs(b.account.balanceCents) - Math.abs(a.account.balanceCents));
@@ -229,7 +368,7 @@ export default function AnalyticsDashboard({ dataset }: AnalyticsDashboardProps)
         <div>
           <p className="eyebrow">PAINEL DE ANÁLISES</p>
           <h2>Indicadores do assistente, sempre à vista</h2>
-          <p>Os mesmos dados das perguntas predefinidas do MatriX Assistente, prontos em gráficos. Passe o mouse para detalhes.</p>
+          <p>Visualizações interativas com os mesmos dados auditáveis das perguntas do MatriX Assistente. Passe o mouse para detalhes e clique para filtrar o extrato.</p>
         </div>
         <div className="insight-currency-tabs" role="group" aria-label="Moeda das análises">
           {CURRENCIES.map((item) => (
@@ -263,7 +402,7 @@ export default function AnalyticsDashboard({ dataset }: AnalyticsDashboardProps)
         <article className="insight-card">
           <header className="insight-card-head">
             <h3>Fontes de entrada</h3>
-            <span>{currency}</span>
+            <span>{currency} · confirmadas</span>
           </header>
           <HBars currency={currency} data={incomeRows} empty="Sem entradas confirmadas nesta moeda." />
         </article>
@@ -276,12 +415,76 @@ export default function AnalyticsDashboard({ dataset }: AnalyticsDashboardProps)
           <HBars currency={currency} data={merchantRows} empty="Sem consumo confirmado nesta moeda." />
         </article>
 
+        <article className="insight-card">
+          <header className="insight-card-head">
+            <h3>Gastos por moeda</h3>
+            <span>{totalExpenseRecords} lançamentos · sem conversão</span>
+          </header>
+          <div className="donut-wrap">
+            <svg className="donut-chart" viewBox="0 0 42 42" role="img" aria-label="Distribuição de lançamentos de consumo por moeda">
+              <circle className="donut-track" cx="21" cy="21" r="15.915" />
+              {currencySlices.map((slice, index) => (
+                <circle
+                  className={hoverSlice === index ? "donut-slice active" : "donut-slice"}
+                  cx="21"
+                  cy="21"
+                  fill="none"
+                  key={slice.currency}
+                  onClick={() => setCurrency(slice.currency)}
+                  onMouseEnter={() => setHoverSlice(index)}
+                  onMouseLeave={() => setHoverSlice(null)}
+                  r="15.915"
+                  stroke={slice.color}
+                  strokeDasharray={`${slice.share} ${100 - slice.share}`}
+                  strokeDashoffset={25 - slice.offset}
+                  strokeWidth="6"
+                />
+              ))}
+            </svg>
+            <div className="donut-center">
+              {hoverSlice !== null && currencySlices[hoverSlice] ? (
+                <>
+                  <strong>{CURRENCY_FLAGS[currencySlices[hoverSlice].currency]} {currencySlices[hoverSlice].currency}</strong>
+                  <span>{formatMoney(currencySlices[hoverSlice].expenseCents, currencySlices[hoverSlice].currency)}</span>
+                  <small>{currencySlices[hoverSlice].count} reg. · {currencySlices[hoverSlice].share.toFixed(1).replace(".", ",")}%</small>
+                </>
+              ) : (
+                <>
+                  <strong>{currencySlices.length}</strong>
+                  <span>moedas isoladas</span>
+                  <small>{totalExpenseRecords} reg.</small>
+                </>
+              )}
+            </div>
+          </div>
+          <div className="donut-legend">
+            {currencySlices.map((slice, index) => (
+              <button
+                className={hoverSlice === index ? "donut-legend-item active" : "donut-legend-item"}
+                key={slice.currency}
+                onClick={() => setCurrency(slice.currency)}
+                onFocus={() => setHoverSlice(index)}
+                onBlur={() => setHoverSlice(null)}
+                onMouseEnter={() => setHoverSlice(index)}
+                onMouseLeave={() => setHoverSlice(null)}
+                type="button"
+              >
+                <i style={{ background: slice.color }} />
+                <span>{CURRENCY_FLAGS[slice.currency]} {slice.currency}</span>
+                <strong>{formatMoney(slice.expenseCents, slice.currency)}</strong>
+                <small>{slice.count} reg. · ticket {formatMoney(slice.ticketMedio, slice.currency)} · {slice.share.toFixed(0)}%</small>
+              </button>
+            ))}
+          </div>
+          <p className="insight-note">As fatias representam a proporção de <strong>lançamentos</strong> por moeda. Valores financeiros nunca são somados nem convertidos entre BRL, USD e EUR.</p>
+        </article>
+
         <article className="insight-card insight-card-wide">
           <header className="insight-card-head">
             <h3>Gastos por ano</h3>
-            <span>Entradas × saídas · clique em um ano para ver os 12 meses</span>
+            <span>Entradas × saídas ({currency}) · clique em um ano para expandir os 12 meses</span>
           </header>
-          <div className="year-chart" role="img" aria-label={`Gastos por ano em ${currency}`}>
+          <div className="year-chart" role="group" aria-label={`Gastos por ano em ${currency}`}>
             {yearRows.map((row) => (
               <button
                 aria-expanded={openYear === row.year}
@@ -299,149 +502,137 @@ export default function AnalyticsDashboard({ dataset }: AnalyticsDashboardProps)
                     className="year-bar outflow"
                     style={{ height: `${Math.max((row.outflows / yearMax) * 100, row.outflows ? 4 : 0)}%` }}
                   />
-                  <span className="chart-tip">
-                    <strong>{row.year}</strong>
-                    <span>Entradas: +{formatMoney(row.inflows, currency)}</span>
-                    <span>Saídas: −{formatMoney(row.outflows, currency)}</span>
-                    <span>Saldo: {formatMoney(row.inflows - row.outflows, currency)}</span>
-                    <span>{row.count} registros · {row.months} meses · gasto médio {formatMoney(Math.round(row.expenses / Math.max(row.months, 1)), currency)}/mês</span>
-                    <span>Clique para ver os 12 meses</span>
+                  <span className="chart-tip year-tip" role="tooltip">
+                    <strong>{row.year} · {row.months} meses</strong>
+                    <span className="tip-income">Entradas: +{formatMoney(row.inflows, currency)}</span>
+                    <span className="tip-expense">Saídas: −{formatMoney(row.outflows, currency)}</span>
+                    <span>Consumo: {formatMoney(row.expenses, currency)}</span>
+                    <span>Saldo líquido: {row.net >= 0 ? "+" : "−"}{formatMoney(Math.abs(row.net), currency)}</span>
+                    {row.savingsPct !== null && (
+                      <span>Taxa de economia: {signedPct(row.savingsPct)}</span>
+                    )}
+                    <span>Média consumo/mês: {formatMoney(Math.round(row.expenses / Math.max(row.months, 1)), currency)}</span>
+                    {row.yoyExpense !== null && row.previousYear && (
+                      <span className={row.yoyExpense <= 0 ? "tip-income" : "tip-expense"}>
+                        Consumo vs {row.previousYear}: {signedPct(row.yoyExpense)}
+                      </span>
+                    )}
+                    <span className="tip-hint-inline">{row.count} registros · clique para expandir</span>
                   </span>
                 </div>
                 <small>{row.year}{openYear === row.year ? " ▲" : " ▾"}</small>
               </button>
             ))}
           </div>
-          {openYear && (
-            <div className="year-months" role="group" aria-label={`Meses de ${openYear} em ${currency}`}>
-              {monthly.filter((month) => month.month.startsWith(`${openYear}-`)).map((month) => {
-                const monthMax = Math.max(...monthly.filter((item) => item.month.startsWith(`${openYear}-`)).flatMap((item) => [item.inflowsCents, item.outflowsCents]), 1);
-                return (
-                  <div className="ym-col" key={month.month}>
-                    <div className="ym-bars">
-                      <span className="ym-bar inflow" style={{ height: `${Math.max((month.inflowsCents / monthMax) * 100, month.inflowsCents ? 5 : 0)}%` }} />
-                      <span className="ym-bar outflow" style={{ height: `${Math.max((month.outflowsCents / monthMax) * 100, month.outflowsCents ? 5 : 0)}%` }} />
-                      <span className="chart-tip">
-                        <strong>{monthName(month.month)}</strong>
-                        <span className="tip-income">Entradas: +{formatMoney(month.inflowsCents, currency)}</span>
-                        <span className="tip-expense">Saídas: −{formatMoney(month.outflowsCents, currency)}</span>
-                        <span>Saldo: {formatMoney(month.inflowsCents - month.outflowsCents, currency)}</span>
-                        <span>{month.count} registros confirmados</span>
-                      </span>
-                    </div>
-                    <small>{shortMonth(month.month)}</small>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          {openYear && (() => {
+            const yearMonths = monthly.filter((month) => month.month.startsWith(`${openYear}-`));
+            const monthMax = Math.max(...yearMonths.flatMap((item) => [item.inflowsCents, item.outflowsCents]), 1);
+            return (
+              <div className="year-months" role="group" aria-label={`Meses de ${openYear} em ${currency}`}>
+                {yearMonths.map((month, index) => {
+                  const net = month.inflowsCents - month.outflowsCents;
+                  const alignClass = index < 2 ? "tip-align-left" : index > yearMonths.length - 3 ? "tip-align-right" : "tip-align-center";
+                  return (
+                    <button
+                      className="ym-col"
+                      key={month.month}
+                      onClick={() => onOpenMonth?.(month.month)}
+                      type="button"
+                    >
+                      <div className="ym-bars">
+                        <span className="ym-bar inflow" style={{ height: `${Math.max((month.inflowsCents / monthMax) * 100, month.inflowsCents ? 5 : 0)}%` }} />
+                        <span className="ym-bar outflow" style={{ height: `${Math.max((month.outflowsCents / monthMax) * 100, month.outflowsCents ? 5 : 0)}%` }} />
+                        <span className={`chart-tip ym-tip ${alignClass}`} role="tooltip">
+                          <strong>{monthName(month.month)}</strong>
+                          <span className="tip-income">Entradas: +{formatMoney(month.inflowsCents, currency)}</span>
+                          <span className="tip-expense">Saídas: −{formatMoney(month.outflowsCents, currency)}</span>
+                          <span>Consumo: {formatMoney(month.expenseCents, currency)}</span>
+                          <span>Saldo: {net >= 0 ? "+" : "−"}{formatMoney(Math.abs(net), currency)}</span>
+                          <span>{month.count} registros confirmados</span>
+                          {onOpenMonth && <span className="tip-hint-inline">Clique para abrir extrato</span>}
+                        </span>
+                      </div>
+                      <small>{shortMonth(month.month)}</small>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
           <div className="insight-legend">
             <span><i className="legend-dot inflow" /> Entradas</span>
             <span><i className="legend-dot outflow" /> Saídas</span>
-            <span className="flow-legend-note">Passe o mouse para detalhes · clique num ano para expandir os meses</span>
+            <span className="flow-legend-note">Passe o mouse para comparação anual · clique num ano para ver os meses</span>
           </div>
         </article>
 
-        <article className="insight-card">
+        <article className="insight-card insight-card-wide">
           <header className="insight-card-head">
-            <h3>Gastos por moeda</h3>
-            <span>{formatMoney(donutTotal, "BRL")}*</span>
-          </header>
-          <div className="donut-wrap">
-            <svg className="donut-chart" viewBox="0 0 42 42" role="img" aria-label="Distribuição de gastos por moeda">
-              <circle className="donut-track" cx="21" cy="21" r="15.915" />
-              {currencySlices.map((slice, index) => (
-                <circle
-                  className={hoverSlice === index ? "donut-slice active" : "donut-slice"}
-                  cx="21"
-                  cy="21"
-                  fill="none"
-                  key={slice.currency}
-                  onMouseEnter={() => setHoverSlice(index)}
-                  onMouseLeave={() => setHoverSlice(null)}
-                  r="15.915"
-                  stroke={slice.color}
-                  strokeDasharray={`${slice.share} ${100 - slice.share}`}
-                  strokeDashoffset={25 - slice.offset}
-                  strokeWidth="6"
-                />
-              ))}
-            </svg>
-            <div className="donut-center">
-              {hoverSlice !== null && currencySlices[hoverSlice] ? (
-                <>
-                  <strong>{currencySlices[hoverSlice].currency}</strong>
-                  <span>{formatMoney(currencySlices[hoverSlice].expenseCents, currencySlices[hoverSlice].currency as Currency)}</span>
-                  <small>{currencySlices[hoverSlice].share.toFixed(1).replace(".", ",")}%</small>
-                </>
-              ) : (
-                <>
-                  <strong>{currencySlices.length}</strong>
-                  <span>moedas</span>
-                </>
-              )}
-            </div>
-          </div>
-          <div className="donut-legend">
-            {currencySlices.map((slice, index) => (
-              <button
-                className={hoverSlice === index ? "donut-legend-item active" : "donut-legend-item"}
-                key={slice.currency}
-                onMouseEnter={() => setHoverSlice(index)}
-                onMouseLeave={() => setHoverSlice(null)}
-                title={`${CURRENCY_FLAGS[slice.currency as Currency] ?? ""} ${slice.currency}: ${formatMoney(slice.expenseCents, slice.currency as Currency)} em ${slice.count} lançamento(s) de consumo`}
-                type="button"
-              >
-                <i style={{ background: slice.color }} />
-                {CURRENCY_FLAGS[slice.currency as Currency] ?? ""} {slice.currency}
-                <strong>{formatMoney(slice.expenseCents, slice.currency as Currency)}</strong>
-                <span>{slice.count} reg. · {slice.share.toFixed(0)}%</span>
-              </button>
-            ))}
-          </div>
-          <p className="insight-note">* Total exibido em BRL apenas como referência; cada moeda é somada separadamente, sem conversão.</p>
-        </article>
-
-        <article className="insight-card">
-          <header className="insight-card-head">
-            <h3>Saldos por conta</h3>
-            <span>{dataset.accounts.length} contas</span>
+            <h3>Saldos e dívidas por conta</h3>
+            <span>{dataset.accounts.length} contas · posição em {dataset.metadata.periodEnd.split("-").reverse().join("/")}</span>
           </header>
           <div className="acct-list">
-            {accountRows.map(({ account, width }) => {
+            {accountRows.map(({ account, deltaCents, limitUsagePct, width }) => {
               const isDebt = account.classification === "liability";
-              return (
-                <div className="acct-row" key={account.id}>
-                  <span className="hbar-label" title={account.name}>{account.name}</span>
+              const barStyle = {
+                width: `${width}%`,
+                background: isDebt
+                  ? "linear-gradient(90deg,#ea580c,#dc2626)"
+                  : "linear-gradient(90deg,#16805a,#0e6b52)"
+              };
+              const content = (
+                <>
+                  <span className="hbar-label" title={account.name}>
+                    {account.name}
+                    <small className="acct-kind">{isDebt ? "Dívida" : account.currency}</small>
+                  </span>
                   <span className="hbar-track">
-                    <span
-                      className="hbar-fill"
-                      style={{
-                        width: `${width}%`,
-                        background: isDebt
-                          ? "linear-gradient(90deg,#f97316,#ef4444)"
-                          : `linear-gradient(90deg,${PALETTE[account.id.length % PALETTE.length]},${PALETTE[(account.id.length + 3) % PALETTE.length]})`
-                      }}
-                    />
+                    <span className="hbar-fill" style={barStyle} />
                   </span>
                   <span className="hbar-value">{formatMoney(Math.abs(account.balanceCents), account.currency)}</span>
-                  <span className="chart-tip">
+                  <span className="chart-tip" role="tooltip">
                     <strong>{account.name}</strong>
-                    <span>{isDebt ? "Dívida" : "Dinheiro disponível"} · {account.currency}</span>
-                    <span>Saldo: {formatMoney(account.balanceCents, account.currency)}</span>
+                    <span className="tip-sub">{isDebt ? "Passivo / Dívida" : "Ativo / Dinheiro disponível"} · {account.currency}</span>
+                    <span>Saldo atual: {formatMoney(account.balanceCents, account.currency)}</span>
+                    <span>Abertura (01/01/2025): {formatMoney(account.openingBalanceCents, account.currency)}</span>
+                    <span className={deltaCents >= 0 ? (isDebt ? "tip-expense" : "tip-income") : (isDebt ? "tip-income" : "tip-expense")}>
+                      Variação 24m: {deltaCents >= 0 ? "+" : "−"}{formatMoney(Math.abs(deltaCents), account.currency)}
+                    </span>
                     <span>
                       {account.availableBalanceCents !== null
                         ? `Disponível: ${formatMoney(account.availableBalanceCents, account.currency)}`
-                        : "Disponível: não informado"}
+                        : "Disponível: Não informado"}
                     </span>
                     {account.creditLimitCents !== null && (
-                      <span>Limite: {formatMoney(account.creditLimitCents, account.currency)}</span>
+                      <span>
+                        Limite: {formatMoney(account.creditLimitCents, account.currency)}
+                        {limitUsagePct !== null ? ` (${limitUsagePct}% usado)` : ""}
+                      </span>
                     )}
+                    {onSelectAccount && <span className="tip-hint-inline">Clique para filtrar o extrato</span>}
                   </span>
+                </>
+              );
+              if (onSelectAccount) {
+                return (
+                  <button
+                    className="acct-row hbar-row-interactive"
+                    key={account.id}
+                    onClick={() => onSelectAccount(account.id)}
+                    type="button"
+                  >
+                    {content}
+                  </button>
+                );
+              }
+              return (
+                <div className="acct-row" key={account.id} tabIndex={0}>
+                  {content}
                 </div>
               );
             })}
           </div>
+          <p className="insight-note">Escala visual relativa ao maior valor em módulo; contas de dívida (cartão/empréstimo) não representam dinheiro disponível.</p>
         </article>
 
         <article className="insight-card insight-card-wide">
@@ -449,7 +640,7 @@ export default function AnalyticsDashboard({ dataset }: AnalyticsDashboardProps)
             <h3>Evolução de entradas e saídas</h3>
             <span>24 meses · {currency} · valores confirmados</span>
           </header>
-          <div className="insight-linechart-wrap">
+          <div className="insight-linechart-wrap" onMouseLeave={() => setHoverMonth(null)}>
             <svg
               aria-label={`Evolução mensal de entradas e saídas em ${currency}`}
               className="insight-linechart"
@@ -457,9 +648,22 @@ export default function AnalyticsDashboard({ dataset }: AnalyticsDashboardProps)
               role="img"
               viewBox={`0 0 ${LINE_W} ${LINE_H}`}
             >
-              {[0.25, 0.5, 0.75].map((ratio) => {
+              <defs>
+                <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--income)" stopOpacity="0.24" />
+                  <stop offset="100%" stopColor="var(--income)" stopOpacity="0.01" />
+                </linearGradient>
+              </defs>
+              {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
                 const y = plotTop + (1 - ratio) * (plotBottom - plotTop);
-                return <line className="flow-gridline" key={ratio} x1="0" x2={LINE_W} y1={y} y2={y} />;
+                return (
+                  <g key={ratio}>
+                    <line className="flow-gridline" x1={plotLeft} x2={plotRight} y1={y} y2={y} />
+                    <text className="flow-y-label" textAnchor="end" x={plotLeft - 8} y={y + 3}>
+                      {compactMoney(Math.round(maxValue * ratio), currency)}
+                    </text>
+                  </g>
+                );
               })}
               {hoverMonth !== null && inflowPoints[hoverMonth] && (
                 <line
@@ -470,43 +674,103 @@ export default function AnalyticsDashboard({ dataset }: AnalyticsDashboardProps)
                   y2={plotBottom}
                 />
               )}
-              {inflowArea && <path className="flow-area inflow" d={inflowArea} />}
+              {inflowArea && <path d={inflowArea} fill={`url(#${gradientId})`} />}
               <path className="flow-line inflow" d={toPath(inflowPoints)} />
               <path className="flow-line outflow" d={toPath(outflowPoints)} />
+              {hoverMonth !== null && inflowPoints[hoverMonth] && outflowPoints[hoverMonth] && (
+                <g>
+                  <circle className="flow-dot-halo inflow" cx={inflowPoints[hoverMonth].x} cy={inflowPoints[hoverMonth].y} r="7.5" />
+                  <circle className="flow-dot inflow" cx={inflowPoints[hoverMonth].x} cy={inflowPoints[hoverMonth].y} r="4.8" />
+                  <circle className="flow-dot-halo outflow" cx={outflowPoints[hoverMonth].x} cy={outflowPoints[hoverMonth].y} r="7.5" />
+                  <circle className="flow-dot outflow" cx={outflowPoints[hoverMonth].x} cy={outflowPoints[hoverMonth].y} r="4.8" />
+                </g>
+              )}
               {inflowPoints.map((point, index) => (
-                <circle
-                  className="insight-hover-dot"
-                  cx={point.x}
-                  cy={point.y}
-                  key={point.month.month}
-                  onMouseEnter={() => setHoverMonth(index)}
-                  onMouseLeave={() => setHoverMonth(null)}
-                  r="10"
-                />
-              ))}
-              {inflowPoints.map((point, index) => (
-                <text className="flow-axis-label" key={`l-${index}`} textAnchor="middle" x={point.x} y={LINE_H - 8}>
+                <text
+                  className={hoverMonth === index ? "flow-axis-label active" : "flow-axis-label"}
+                  key={`l-${index}`}
+                  textAnchor="middle"
+                  x={point.x}
+                  y={LINE_H - 9}
+                >
                   {index % 2 === 0 ? shortMonth(point.month.month) : ""}
                 </text>
+              ))}
+              {monthly.map((month, index) => (
+                <rect
+                  aria-label={`${monthName(month.month)}: entradas ${formatMoney(month.inflowsCents, currency)}, saídas ${formatMoney(month.outflowsCents, currency)}`}
+                  className="flow-hit-band"
+                  height={plotBottom - plotTop + 18}
+                  key={`hit-${month.month}`}
+                  onBlur={() => setHoverMonth((current) => (current === index ? null : current))}
+                  onClick={() => onOpenMonth?.(month.month)}
+                  onFocus={() => setHoverMonth(index)}
+                  onKeyDown={(event) => {
+                    if (onOpenMonth && (event.key === "Enter" || event.key === " ")) {
+                      event.preventDefault();
+                      onOpenMonth(month.month);
+                    }
+                  }}
+                  onMouseEnter={() => setHoverMonth(index)}
+                  role={onOpenMonth ? "button" : undefined}
+                  tabIndex={0}
+                  width={slotWidth}
+                  x={plotLeft + index * slotWidth}
+                  y={plotTop - 4}
+                />
               ))}
             </svg>
             {hovered && hoverMonth !== null && (
               <div
-                className="insight-line-tooltip"
-                style={{ left: `${(inflowPoints[hoverMonth].x / LINE_W) * 100}%` }}
+                className="chart-floating-tip"
+                role="tooltip"
+                style={{ left: `${hoveredLeftPct}%` }}
               >
-                <strong>{monthName(hovered.month)}</strong>
-                <span className="tip-income">Entradas: +{formatMoney(hovered.inflowsCents, currency)}</span>
-                <span className="tip-expense">Saídas: −{formatMoney(hovered.outflowsCents, currency)}</span>
-                <span>Saldo: {formatMoney(hovered.inflowsCents - hovered.outflowsCents, currency)}</span>
-                <span>{hovered.count} registros confirmados</span>
+                <div className="tip-head">
+                  <strong>{monthName(hovered.month)}</strong>
+                  <span>{hovered.count} reg.</span>
+                </div>
+                <div className="tip-row">
+                  <span>Entradas</span>
+                  <strong className="tip-income">+{formatMoney(hovered.inflowsCents, currency)}</strong>
+                </div>
+                <div className="tip-row">
+                  <span>Saídas totais</span>
+                  <strong className="tip-expense">−{formatMoney(hovered.outflowsCents, currency)}</strong>
+                </div>
+                <div className="tip-row">
+                  <span>Consumo</span>
+                  <strong>{formatMoney(hovered.expenseCents, currency)}</strong>
+                </div>
+                <div className="tip-divider" />
+                <div className="tip-row">
+                  <span>Saldo líquido</span>
+                  <strong className={hoveredNet >= 0 ? "tip-income" : "tip-expense"}>
+                    {hoveredNet >= 0 ? "+" : "−"}{formatMoney(Math.abs(hoveredNet), currency)}
+                  </strong>
+                </div>
+                {hoveredSavings !== null && (
+                  <div className="tip-row">
+                    <span>Taxa de economia</span>
+                    <strong>{signedPct(hoveredSavings)}</strong>
+                  </div>
+                )}
+                {hoveredMom !== null && (
+                  <div className="tip-row">
+                    <span>Saídas vs mês ant.</span>
+                    <strong className={hoveredMom <= 0 ? "tip-income" : "tip-expense"}>
+                      {signedPct(hoveredMom)}
+                    </strong>
+                  </div>
+                )}
+                {onOpenMonth && <p className="tip-hint">Clique para abrir o extrato deste mês</p>}
               </div>
             )}
           </div>
           <div className="insight-legend">
             <span><i className="legend-dot inflow" /> Entradas</span>
             <span><i className="legend-dot outflow" /> Saídas</span>
-            <span className="flow-legend-note">Passe o mouse sobre a linha para ver cada mês</span>
+            <span className="flow-legend-note">Passe o mouse em qualquer mês para detalhes completos</span>
           </div>
         </article>
       </div>

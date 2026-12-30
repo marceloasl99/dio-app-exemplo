@@ -4,6 +4,7 @@ import type {
   CurrencyTotals,
   FinanceDataset,
   FinanceFilters,
+  RagAccountContext,
   Transaction
 } from "./types";
 import { formatDate, formatMoney, monthName } from "./formatting";
@@ -320,6 +321,14 @@ export function answerQuestion(
     };
   }
 
+  if (text.includes("pendente")) {
+    const pending = rows.filter((transaction) => transaction.pending);
+    return {
+      text: `No período ${period}, encontrei ${pending.length} transações pendentes em ${rows.length} registros. Elas aparecem separadas e não entram nos totais confirmados.`,
+      table: tableFor(pending, dataset)
+    };
+  }
+
   if (text.includes("últimas") || text.includes("ultimas") || text.includes("transações") || text.includes("transacoes") || text.includes("extrato")) {
     const recent = latestTransactions(rows, 5);
     return {
@@ -353,6 +362,83 @@ export function answerQuestion(
     return {
       text: `Comparação de gastos confirmados entre ${comparisonPeriod}; foram analisados ${count} registros confirmados. Cada moeda é comparada separadamente.`,
       table: compareTable
+    };
+  }
+
+  if (text.includes("padrão") || text.includes("padrao") || text.includes("padrões") || text.includes("padroes") || text.includes("principais gastos") || text.includes("maiores gastos")) {
+    const confirmedExpenses = rows.filter((transaction) =>
+      !transaction.pending &&
+      transaction.movementType === "expense" &&
+      transaction.amountCents > 0
+    );
+    if (!confirmedExpenses.length) {
+      return {
+        text: `Não encontrei gastos confirmados de consumo no período ${period} para identificar padrões. Foram verificados ${rows.length} registros; transferências internas, pagamentos de dívida e pendências ficam fora dessa análise.`
+      };
+    }
+
+    const patternRows: Array<{
+      currency: Currency;
+      position: number;
+      category: string;
+      amountCents: number;
+      sharePct: number;
+      count: number;
+      merchants: string[];
+    }> = [];
+
+    for (const currency of CURRENCIES) {
+      const currencyExpenses = confirmedExpenses.filter((transaction) => transaction.currency === currency);
+      if (!currencyExpenses.length) continue;
+      const totalExpense = currencyExpenses.reduce((sum, transaction) => sum + transaction.amountCents, 0);
+      const byCategory = new Map<string, { amountCents: number; count: number; merchants: Map<string, number> }>();
+      for (const transaction of currencyExpenses) {
+        const entry = byCategory.get(transaction.category) ?? { amountCents: 0, count: 0, merchants: new Map<string, number>() };
+        entry.amountCents += transaction.amountCents;
+        entry.count += 1;
+        entry.merchants.set(transaction.description, (entry.merchants.get(transaction.description) ?? 0) + transaction.amountCents);
+        byCategory.set(transaction.category, entry);
+      }
+      [...byCategory.entries()]
+        .sort((a, b) => b[1].amountCents - a[1].amountCents)
+        .slice(0, 3)
+        .forEach(([category, entry], index) => {
+          const merchants = [...entry.merchants.entries()]
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 3)
+            .map(([name]) => name);
+          patternRows.push({
+            currency,
+            position: index + 1,
+            category,
+            amountCents: entry.amountCents,
+            sharePct: totalExpense > 0 ? Math.round((entry.amountCents / totalExpense) * 100) : 0,
+            count: entry.count,
+            merchants
+          });
+        });
+    }
+
+    const primaryCurrency = patternRows[0]?.currency ?? "BRL";
+    const headline = patternRows
+      .filter((item) => item.currency === primaryCurrency)
+      .slice(0, 3)
+      .map((item) =>
+        `${item.position}º ${item.category} (${formatMoney(item.amountCents, item.currency)}, ${item.sharePct}% do consumo em ${item.currency}, ${item.count} registro(s); ex.: ${item.merchants.slice(0, 2).join(", ")})`
+      )
+      .join("; ");
+
+    return {
+      text: `Três maiores padrões de gasto confirmados no período ${period}; ${counts}. Transferências internas e pagamentos de dívida foram excluídos, e as moedas não são convertidas. Destaque em ${primaryCurrency}: ${headline}.`,
+      table: patternRows.map((item) => ({
+        Posição: `${item.position}º`,
+        Categoria: item.category,
+        Moeda: item.currency,
+        "Total confirmado": formatMoney(item.amountCents, item.currency),
+        Participação: `${item.sharePct}%`,
+        Registros: String(item.count),
+        "Principais estabelecimentos": item.merchants.join(", ")
+      }))
     };
   }
 
@@ -410,16 +496,37 @@ export function answerQuestion(
     };
   }
 
-  if (text.includes("pendente")) {
-    const pending = rows.filter((transaction) => transaction.pending);
-    return {
-      text: `No período ${period}, encontrei ${pending.length} transações pendentes em ${rows.length} registros. Elas aparecem separadas e não entram nos totais confirmados.`,
-      table: tableFor(pending, dataset)
-    };
-  }
-
   return {
     text: `Posso ajudar com contas, saldos, extrato, categorias, entradas e saídas, transações pendentes ou visão mensal. Os dados são locais e fictícios. Tente uma das sugestões ou refine o filtro do extrato.`
+  };
+}
+
+export function buildAccountSummaryForRag(
+  dataset: FinanceDataset,
+  filters: FinanceFilters
+): RagAccountContext {
+  const rows = filterTransactions(dataset, filters);
+  const periodSet = periodMonths(filters.period, dataset);
+  const periodKeys = periodSet ? [...periodSet] : null;
+  const periodLabel = !periodKeys
+    ? selectedPeriod(filters, dataset)
+    : periodKeys.length === 1
+      ? monthName(periodKeys[0])
+      : `${dateLabel(`${periodKeys[0]}-01`)} a ${dateLabel(`${periodKeys[periodKeys.length - 1]}-${new Date(Number(periodKeys[periodKeys.length - 1].slice(0, 4)), Number(periodKeys[periodKeys.length - 1].slice(5, 7)), 0).getDate()}`)}`;
+
+  const summaries = summarizeTransactions(rows);
+  return {
+    periodLabel,
+    accountCount: dataset.accounts.length,
+    confirmedCount: rows.filter((transaction) => !transaction.pending).length,
+    pendingCount: rows.filter((transaction) => transaction.pending).length,
+    byCurrency: summaries.map((summary) => ({
+      currency: summary.currency,
+      inflowsCents: summary.inflowsCents,
+      outflowsCents: summary.outflowsCents,
+      expenseCents: summary.expenseCents,
+      topCategories: topCategories(rows, summary.currency).slice(0, 3)
+    }))
   };
 }
 

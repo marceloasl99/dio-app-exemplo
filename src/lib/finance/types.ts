@@ -68,8 +68,57 @@ export interface CurrencyTotals {
   pendingCount: number;
 }
 
+export interface RagStep {
+  id: string;
+  title: string;
+  status: "ok" | "guardrail";
+  latencyMs: number;
+  detail: string;
+}
+
+export interface RagCitation {
+  docId: string;
+  title: string;
+  category: string;
+  version: string;
+  updatedAt: string;
+  score: number;
+  excerpt: string;
+}
+
+export interface RagAccountContext {
+  periodLabel: string;
+  accountCount: number;
+  confirmedCount: number;
+  pendingCount: number;
+  byCurrency: Array<{
+    currency: Currency;
+    inflowsCents: number;
+    outflowsCents: number;
+    expenseCents: number;
+    topCategories: Array<{ category: string; amountCents: number; count: number }>;
+  }>;
+}
+
+export interface RagTrace {
+  mode: "simulated" | "live";
+  endpoint: string;
+  modelLabel: string;
+  totalLatencyMs: number;
+  estimatedTokens: {
+    prompt: number;
+    context: number;
+    completion: number;
+  };
+  steps: RagStep[];
+  citations: RagCitation[];
+  sampleRequest: Record<string, unknown>;
+  sampleResponse: Record<string, unknown>;
+}
+
 export interface AssistantReply {
   text: string;
   table?: Array<Record<string, string>>;
   totals?: CurrencyTotals[];
+  ragTrace?: RagTrace;
 }

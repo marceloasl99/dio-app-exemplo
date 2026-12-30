@@ -7,9 +7,14 @@ import FinanceOverview, { type DashboardTab } from "./components/FinanceOverview
 import MonthlyFlowPanel from "./components/MonthlyFlowPanel";
 import MatrixLogo from "./components/MatrixLogo";
 import PlaidSandboxPanel from "./components/PlaidSandboxPanel";
-import { answerQuestion, DEFAULT_FILTERS, periodMonths } from "./lib/finance/calculations";
-import { askBankAssistant, askPlaidSandbox } from "./lib/supabase/client";
-import type { FinanceDataset, FinanceFilters } from "./lib/finance/types";
+import {
+  answerQuestion,
+  buildAccountSummaryForRag,
+  DEFAULT_FILTERS,
+  periodMonths
+} from "./lib/finance/calculations";
+import { askBankAssistant, askPlaidSandbox, bankAssistantConfigured } from "./lib/supabase/client";
+import type { Currency, FinanceDataset, FinanceFilters } from "./lib/finance/types";
 
 const dataset = demoData as FinanceDataset;
 const ACTIVE_SESSION_KEY = "matrix-bank-active-chat-v1";
@@ -116,7 +121,7 @@ export default function App() {
       const reply = selectedDataSource === "plaid"
         ? await askPlaidSandbox(cleanText).then(({ text: replyText, table }) => ({ text: replyText, table }))
         : selectedDataSource === "bank"
-          ? await askBankAssistant(cleanText)
+          ? await askBankAssistant(cleanText, buildAccountSummaryForRag(dataset, filters))
           : answerQuestion(cleanText, dataset, filters);
       const assistantMessage: ChatMessage = {
         id: createId(),
@@ -198,7 +203,27 @@ export default function App() {
     document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  function openCategoryInStatement(category: string, currency: Currency) {
+    setFilters((current) => ({ ...current, category, currency, period: "all", month: "all" }));
+    setDashboardTab("extrato");
+    setActiveSection("dashboard");
+    document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function openAccountInStatement(accountId: string) {
+    setFilters((current) => ({ ...current, accountId }));
+    setDashboardTab("extrato");
+    setActiveSection("dashboard");
+    document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   if (!activeSession) return null;
+
+  const activeSourceLabel = dataSource === "plaid"
+    ? "Plaid Sandbox"
+    : dataSource === "bank"
+      ? bankAssistantConfigured ? "API RAG live" : "RAG simulado"
+      : "Histórico local";
 
   const now = new Date();
   const hour = now.getHours();
@@ -235,10 +260,10 @@ export default function App() {
           <button className={activeSection === "chat-main" ? "nav-link active" : "nav-link"} onClick={() => navigateTo("chat-main")} type="button">
             <span className="nav-glyph">◉</span><span>Assistente</span>
           </button>
-          <button className={activeSection === "dashboard" ? "nav-link active" : "nav-link"} onClick={() => navigateToDashboard("contas")} type="button">
+          <button className={activeSection === "dashboard" && dashboardTab === "contas" ? "nav-link active" : "nav-link"} onClick={() => navigateToDashboard("contas")} type="button">
             <span className="nav-glyph">▦</span><span>Contas e saldos</span>
           </button>
-          <button className={activeSection === "dashboard" ? "nav-link active" : "nav-link"} onClick={() => navigateToDashboard("extrato")} type="button">
+          <button className={activeSection === "dashboard" && dashboardTab === "extrato" ? "nav-link active" : "nav-link"} onClick={() => navigateToDashboard("extrato")} type="button">
             <span className="nav-glyph">↕</span><span>Extrato</span>
           </button>
           <button className={activeSection === "insights" ? "nav-link active" : "nav-link"} onClick={() => navigateTo("insights")} type="button">
@@ -293,6 +318,7 @@ export default function App() {
                 />
               ))}
             </div>
+            <span className={`source-chip ${dataSource}`}>{activeSourceLabel}</span>
             <span className="demo-badge"><i /> Demonstração · Dados fictícios</span>
             <button className="mobile-history-button" onClick={() => document.querySelector(".mobile-history")?.scrollIntoView({ behavior: "smooth" })} type="button">
               Histórico
@@ -328,7 +354,12 @@ export default function App() {
           setFilters={setFilters}
           onOpenMonth={openMonthInStatement}
         />
-        <AnalyticsDashboard dataset={dataset} />
+        <AnalyticsDashboard
+          dataset={dataset}
+          onOpenMonth={openMonthInStatement}
+          onSelectAccount={openAccountInStatement}
+          onSelectCategory={openCategoryInStatement}
+        />
         <PlaidSandboxPanel />
 
         <footer className="app-footer">

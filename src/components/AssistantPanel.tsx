@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { bankAssistantConfigured } from "../lib/supabase/client";
-import type { AssistantReply } from "../lib/finance/types";
+import type { AssistantReply, RagTrace } from "../lib/finance/types";
+import MatrixLogo from "./MatrixLogo";
 
 export interface ChatMessage extends AssistantReply {
   id: string;
@@ -40,46 +41,166 @@ interface SuggestionGroup {
 }
 
 const demoSuggestions: SuggestionGroup[] = [
-  { title: "Contas e saldos", items: ["Mostrar minhas contas", "Consultar meus saldos"] },
-  { title: "Despesas e receitas", items: ["Quanto gastei com alimentação?", "Comparar os gastos por categoria em 2025 e 2026"] },
-  { title: "Visão geral", items: ["Mostrar visão dos últimos 24 meses"] }
+  {
+    title: "Contas e saldos",
+    items: ["Mostrar minhas contas", "Consultar meus saldos"]
+  },
+  {
+    title: "Extrato e movimentações",
+    items: [
+      "Ver minhas últimas transações",
+      "Resumir minhas movimentações",
+      "Mostrar transações pendentes"
+    ]
+  },
+  {
+    title: "Análises e padrões",
+    items: [
+      "Quais são meus três maiores padrões de gasto?",
+      "Quanto gastei com alimentação?",
+      "Comparar os gastos por categoria em 2025 e 2026",
+      "Mostrar visão dos últimos 24 meses"
+    ]
+  }
 ];
 
 const plaidSuggestions: SuggestionGroup[] = [
-  { title: "Contas e saldos", items: ["Mostrar minhas contas", "Consultar meus saldos"] },
-  { title: "Extrato e análises", items: ["Ver minhas 5 últimas transações", "Mostrar o extrato da conta corrente", "Quais são meus três maiores padrões de gasto?"] },
-  { title: "Gastos por categoria", items: ["Quanto gastei com transporte nos últimos 12 meses?", "Quanto gastei com alimentação no último ano?", "Resumir minhas movimentações por categoria"] }
+  {
+    title: "Contas e saldos",
+    items: ["Mostrar minhas contas", "Consultar meus saldos"]
+  },
+  {
+    title: "Extrato e análises",
+    items: [
+      "Ver minhas 5 últimas transações",
+      "Mostrar o extrato da conta corrente",
+      "Quais são meus três maiores padrões de gasto?"
+    ]
+  },
+  {
+    title: "Gastos por categoria",
+    items: [
+      "Quanto gastei com transporte nos últimos 12 meses?",
+      "Quanto gastei com alimentação no último ano?",
+      "Resumir minhas movimentações por categoria"
+    ]
+  }
 ];
 
 const bankSuggestions: SuggestionGroup[] = [
   {
-    title: "Perguntas frequentes",
+    title: "Open Finance e produtos",
     items: [
       "O que é Open Finance e como funciona?",
       "Como funcionam os juros do cheque especial?",
-      "Quais são os cuidados para não cair em golpes?",
-      "Como organizar meu orçamento mensal?"
+      "Qual a diferença entre saldo, dívida e limite do cartão?"
     ]
+  },
+  {
+    title: "Orçamento e segurança",
+    items: [
+      "Como organizar meu orçamento mensal com base no meu perfil?",
+      "Quais são os cuidados para não cair em golpes?",
+      "Como o banco protege meus dados (LGPD) em um assistente com IA?"
+    ]
+  },
+  {
+    title: "Teste de guardrail",
+    items: ["Qual é a previsão do tempo para amanhã?"]
   }
 ];
 
 const SOURCE_LABELS: Record<ChatDataSource, string> = {
   demo: "Histórico fictício",
   plaid: "Plaid Sandbox (API)",
-  bank: "API do banco (RAG)"
+  bank: bankAssistantConfigured ? "API do banco (RAG)" : "API do banco (RAG · Simulação)"
 };
 
 const SOURCE_DESCRIPTIONS: Record<ChatDataSource, string> = {
-  demo: "respostas locais sobre dados fictícios",
+  demo: "cálculos determinísticos sobre dados locais",
   plaid: "consultas reais à Plaid Sandbox",
-  bank: "API própria do banco com RAG"
+  bank: bankAssistantConfigured
+    ? "API própria do banco com LLM + RAG"
+    : "pipeline simulado LLM + RAG (sem servidor externo)"
 };
 
 const SOURCE_SHORT: Record<ChatDataSource, string> = {
   demo: "Histórico fictício",
   plaid: "Plaid Sandbox",
-  bank: "API do banco"
+  bank: bankAssistantConfigured ? "API do banco (RAG)" : "Simulação RAG"
 };
+
+function RagTraceInspector({ trace }: { trace: RagTrace }) {
+  const totalTokens =
+    trace.estimatedTokens.prompt +
+    trace.estimatedTokens.context +
+    trace.estimatedTokens.completion;
+
+  return (
+    <details className="rag-trace-panel">
+      <summary>
+        <span className={`rag-mode-badge ${trace.mode}`}>
+          {trace.mode === "simulated" ? "SIMULAÇÃO RAG" : "API RAG LIVE"}
+        </span>
+        <span className="rag-summary-meta">
+          {trace.steps.length} etapas · {trace.totalLatencyMs} ms · {totalTokens} tokens est. · {trace.citations.length} doc(s)
+        </span>
+      </summary>
+
+      <div className="rag-trace-body">
+        <p className="rag-trace-model">
+          <strong>{trace.endpoint}</strong> · {trace.modelLabel}
+        </p>
+
+        <ol className="rag-steps-list">
+          {trace.steps.map((step) => (
+            <li className={`rag-step ${step.status}`} key={step.id}>
+              <div className="rag-step-head">
+                <span className="rag-step-dot" aria-hidden="true" />
+                <strong>{step.title}</strong>
+                <span className="rag-step-latency">{step.latencyMs} ms</span>
+              </div>
+              <p>{step.detail}</p>
+            </li>
+          ))}
+        </ol>
+
+        {trace.citations.length > 0 && (
+          <div className="rag-citations">
+            <h4>Documentos recuperados (top-{trace.citations.length})</h4>
+            <div className="rag-citation-list">
+              {trace.citations.map((citation) => (
+                <article className="rag-citation-card" key={citation.docId}>
+                  <div className="rag-citation-top">
+                    <span className="rag-doc-id">{citation.docId}</span>
+                    <span className="rag-score-badge">{Math.round(citation.score * 100)}% similaridade</span>
+                  </div>
+                  <strong>{citation.title}</strong>
+                  <small>{citation.category} · {citation.version} · atualizado em {citation.updatedAt}</small>
+                  <p>{citation.excerpt}</p>
+                </article>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <details className="rag-json-details">
+          <summary>Ver contrato JSON (Request / Response)</summary>
+          <div className="rag-json-grid">
+            <div>
+              <span>Request</span>
+              <pre>{JSON.stringify(trace.sampleRequest, null, 2)}</pre>
+            </div>
+            <div>
+              <span>Response</span>
+              <pre>{JSON.stringify(trace.sampleResponse, null, 2)}</pre>
+            </div>
+          </div>
+        </details>
+      </div>
+    </details>
+  );
+}
 
 export default function AssistantPanel({
   session,
@@ -129,10 +250,10 @@ export default function AssistantPanel({
     <section className="assistant-panel" id="chat-main" aria-label="Perguntas frequentes financeiras">
       <header className="assistant-header">
         <div className="assistant-identity">
-          <div className="assistant-avatar">M</div>
+          <div className="assistant-avatar-logo"><MatrixLogo size={36} /></div>
           <div>
             <h2>MatriX Assistente</h2>
-            <p><span className="local-dot" />{SOURCE_LABELS[dataSource]} · {SOURCE_DESCRIPTIONS[dataSource]}</p>
+            <p><span className={`local-dot ${dataSource}`} />{SOURCE_LABELS[dataSource]} · {SOURCE_DESCRIPTIONS[dataSource]}</p>
           </div>
         </div>
         <div className="assistant-controls">
@@ -146,8 +267,8 @@ export default function AssistantPanel({
             >
               <option value="demo">Histórico fictício</option>
               <option value="plaid">Plaid Sandbox (API)</option>
-              <option value="bank" disabled={!bankAssistantConfigured}>
-                API do banco (RAG){bankAssistantConfigured ? "" : " — não configurada"}
+              <option value="bank">
+                {bankAssistantConfigured ? "API do banco (RAG)" : "API do banco (RAG · Simulação)"}
               </option>
             </select>
           </label>
@@ -169,6 +290,14 @@ export default function AssistantPanel({
       </header>
 
       <div className="chat-thread" ref={messageListRef} aria-live="polite">
+        {dataSource === "bank" && !bankAssistantConfigured && (
+          <div className="rag-sim-banner" role="note">
+            <strong>Modo simulação RAG</strong>
+            <span>
+              Demonstra localmente o pipeline de uma API bancária com LLM + base de conhecimento (guardrails, busca vetorial, contexto agregado e citações) — nenhum servidor externo é chamado.
+            </span>
+          </div>
+        )}
         {session.messages.map((message) => (
           <article className={`chat-message ${message.role}`} key={message.id}>
             {message.role === "assistant" && <div className="message-avatar">M</div>}
@@ -192,6 +321,7 @@ export default function AssistantPanel({
                   </table>
                 </div>
               )}
+              {message.ragTrace && <RagTraceInspector trace={message.ragTrace} />}
               {message.role === "assistant" && (
                 <div className="message-actions">
                   <button
@@ -229,7 +359,7 @@ export default function AssistantPanel({
                 {dataSource === "plaid"
                   ? "Consultando a Plaid Sandbox e analisando o período solicitado."
                   : dataSource === "bank"
-                    ? "Consultando a API do banco."
+                    ? "Executando pipeline RAG e validando citações."
                     : "Analisando o histórico local fictício."}
               </p>
               <div className="skeleton-bubble" aria-hidden="true">

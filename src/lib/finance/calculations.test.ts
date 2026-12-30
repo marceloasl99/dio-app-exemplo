@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import rawDataset from "../../data/financial-demo.json";
 import {
   answerQuestion,
+  buildAccountSummaryForRag,
   DEFAULT_FILTERS,
   filterTransactions,
   summarizeTransactions,
@@ -173,5 +174,36 @@ describe("MatriX local financial sample", () => {
     expect(reply.table).toHaveLength(6);
     expect(reply.table?.some((row) => row["Mês"] === "novembro de 2026")).toBe(true);
     expect(reply.table?.some((row) => row["Mês"] === "dezembro de 2026")).toBe(true);
+  });
+
+  it("answers the three largest spending patterns with evidence and isolates currencies", () => {
+    const reply = answerQuestion("Quais são meus três maiores padrões de gasto?", dataset, DEFAULT_FILTERS);
+    expect(reply.text).toContain("Três maiores padrões de gasto confirmados");
+    expect(reply.text).toContain("moedas não são convertidas");
+    expect(reply.table?.length).toBeGreaterThanOrEqual(3);
+    expect(reply.table?.some((row) => row.Moeda === "BRL" && row.Posição === "1º")).toBe(true);
+    expect(reply.table?.every((row) => row.Categoria !== "Transferência entre contas")).toBe(true);
+    expect(reply.table?.every((row) => row.Categoria !== "Pagamento de dívida")).toBe(true);
+    expect(reply.table?.every((row) => Boolean(row["Principais estabelecimentos"]))).toBe(true);
+  });
+
+  it("answers latest five transactions and pending transactions", () => {
+    const latest = answerQuestion("Ver minhas últimas transações", dataset, DEFAULT_FILTERS);
+    expect(latest.table).toHaveLength(5);
+    expect(latest.text).toContain("registros confirmados analisados");
+
+    const pending = answerQuestion("Mostrar transações pendentes", dataset, DEFAULT_FILTERS);
+    expect(pending.table).toHaveLength(3);
+    expect(pending.text).toContain("3 transações pendentes");
+  });
+
+  it("builds aggregated RAG context without exposing individual transactions", () => {
+    const context = buildAccountSummaryForRag(dataset, DEFAULT_FILTERS);
+    expect(context.accountCount).toBe(6);
+    expect(context.confirmedCount).toBe(501);
+    expect(context.pendingCount).toBe(3);
+    expect(context.byCurrency.map((item) => item.currency).sort()).toEqual(["BRL", "EUR", "USD"]);
+    expect(context.byCurrency.every((item) => item.topCategories.length <= 3)).toBe(true);
+    expect(JSON.stringify(context)).not.toContain("Restaurante Sabor & Arte");
   });
 });

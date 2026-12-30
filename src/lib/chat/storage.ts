@@ -1,4 +1,5 @@
 import type { ChatMessage, ChatSession } from "../../components/AssistantPanel";
+import type { RagCitation, RagStep, RagTrace } from "../finance/types";
 
 export const CHAT_STORAGE_KEY = "matrix-bank-chat-history-v1";
 const MAX_SESSIONS = 30;
@@ -10,6 +11,53 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function sanitizeRagTrace(value: unknown): RagTrace | undefined {
+  if (!isRecord(value)) return undefined;
+  if (value.mode !== "simulated" && value.mode !== "live") return undefined;
+  if (typeof value.endpoint !== "string" || typeof value.modelLabel !== "string") return undefined;
+  if (typeof value.totalLatencyMs !== "number" || !Number.isFinite(value.totalLatencyMs)) return undefined;
+  if (!isRecord(value.estimatedTokens)) return undefined;
+  const { prompt, context, completion } = value.estimatedTokens;
+  if (typeof prompt !== "number" || typeof context !== "number" || typeof completion !== "number") return undefined;
+  if (!Array.isArray(value.steps) || !Array.isArray(value.citations)) return undefined;
+
+  const steps: RagStep[] = value.steps.filter((step): step is RagStep =>
+    isRecord(step) &&
+    typeof step.id === "string" &&
+    typeof step.title === "string" &&
+    (step.status === "ok" || step.status === "guardrail") &&
+    typeof step.latencyMs === "number" &&
+    Number.isFinite(step.latencyMs) &&
+    typeof step.detail === "string"
+  );
+  const citations: RagCitation[] = value.citations.filter((citation): citation is RagCitation =>
+    isRecord(citation) &&
+    typeof citation.docId === "string" &&
+    typeof citation.title === "string" &&
+    typeof citation.category === "string" &&
+    typeof citation.version === "string" &&
+    typeof citation.updatedAt === "string" &&
+    typeof citation.score === "number" &&
+    Number.isFinite(citation.score) &&
+    typeof citation.excerpt === "string"
+  );
+  if (!steps.length || steps.length !== value.steps.length || citations.length !== value.citations.length) {
+    return undefined;
+  }
+
+  return {
+    mode: value.mode,
+    endpoint: value.endpoint,
+    modelLabel: value.modelLabel,
+    totalLatencyMs: value.totalLatencyMs,
+    estimatedTokens: { prompt, context, completion },
+    steps,
+    citations,
+    sampleRequest: isRecord(value.sampleRequest) ? value.sampleRequest : {},
+    sampleResponse: isRecord(value.sampleResponse) ? value.sampleResponse : {}
+  };
+}
+
 function sanitizeMessage(value: unknown): ChatMessage | null {
   if (!isRecord(value)) return null;
   if (typeof value.id !== "string" || typeof value.text !== "string" || typeof value.createdAt !== "string") return null;
@@ -18,12 +66,14 @@ function sanitizeMessage(value: unknown): ChatMessage | null {
     ? value.table.filter((row): row is Record<string, string> =>
         isRecord(row) && Object.values(row).every((cell) => typeof cell === "string"))
     : undefined;
+  const ragTrace = sanitizeRagTrace(value.ragTrace);
   return {
     id: value.id,
     role: value.role,
     createdAt: value.createdAt,
     text: value.text,
     ...(table && table.length ? { table } : {}),
+    ...(ragTrace ? { ragTrace } : {}),
     ...(typeof value.source === "string" ? { source: value.source as ChatMessage["source"] } : {}),
     ...(value.failed === true ? { failed: true, retryText: typeof value.retryText === "string" ? value.retryText : undefined } : {})
   };

@@ -126,6 +126,11 @@ export default function FinanceOverview({ dataset, filters, setFilters, tab, onT
     onTabChange("extrato");
   }
 
+  function selectCategory(category: string, currency: Currency) {
+    setFilters((current) => ({ ...current, category, currency }));
+    onTabChange("extrato");
+  }
+
   function resetFilters() {
     setFilters({
       month: "all",
@@ -135,6 +140,59 @@ export default function FinanceOverview({ dataset, filters, setFilters, tab, onT
       currency: "all",
       status: "all",
       search: ""
+    });
+  }
+
+  const activeFilterChips: Array<{ key: string; label: string; onRemove: () => void }> = [];
+  if (filters.period !== "all") {
+    const label = PERIOD_OPTIONS.find((item) => item.value === filters.period)?.label ?? filters.period;
+    activeFilterChips.push({
+      key: "period",
+      label: `Período: ${label}`,
+      onRemove: () => changePeriod("all")
+    });
+  }
+  if (filters.month !== "all") {
+    activeFilterChips.push({
+      key: "month",
+      label: `Mês: ${monthName(filters.month)}`,
+      onRemove: () => changeMonth("all")
+    });
+  }
+  if (filters.category !== "all") {
+    activeFilterChips.push({
+      key: "category",
+      label: `Categoria: ${filters.category}`,
+      onRemove: () => changeFilter("category", "all")
+    });
+  }
+  if (filters.accountId !== "all") {
+    const name = dataset.accounts.find((item) => item.id === filters.accountId)?.name ?? filters.accountId;
+    activeFilterChips.push({
+      key: "accountId",
+      label: `Conta: ${name}`,
+      onRemove: () => changeFilter("accountId", "all")
+    });
+  }
+  if (filters.currency !== "all") {
+    activeFilterChips.push({
+      key: "currency",
+      label: `Moeda: ${filters.currency}`,
+      onRemove: () => changeFilter("currency", "all")
+    });
+  }
+  if (filters.status !== "all") {
+    activeFilterChips.push({
+      key: "status",
+      label: `Situação: ${filters.status === "pending" ? "Pendentes" : "Confirmadas"}`,
+      onRemove: () => changeFilter("status", "all")
+    });
+  }
+  if (filters.search.trim()) {
+    activeFilterChips.push({
+      key: "search",
+      label: `Busca: "${filters.search.trim()}"`,
+      onRemove: () => changeFilter("search", "")
     });
   }
 
@@ -279,30 +337,50 @@ export default function FinanceOverview({ dataset, filters, setFilters, tab, onT
               <span>Não representam dinheiro disponível</span>
             </div>
             <div className="account-grid">
-              {debts.flatMap((debt) => debt.accounts.map((account) => (
-                <article className="account-tile liability" key={account.id}>
-                  <div className="account-tile-top">
-                    <span className="account-symbol">{account.type === "credit" ? "CC" : "↘"}</span>
-                    <span className="type-tag">Dívida</span>
-                  </div>
-                  <strong className="account-tile-name">{account.name}</strong>
-                  <p className="account-amount">{formatMoney(account.balanceCents, account.currency)}</p>
-                  <div className="account-meta">
-                    <span>{account.type === "credit" ? "Limite disponível" : "Disponível"}</span>
-                    <strong>
-                      {account.type === "credit"
-                        ? account.availableCreditCents === null ? "Não informado" : formatMoney(account.availableCreditCents, account.currency)
-                        : account.availableBalanceCents === null ? "Não informado" : formatMoney(account.availableBalanceCents, account.currency)}
-                    </strong>
-                  </div>
-                  {account.creditLimitCents !== null && (
-                    <div className="account-meta">
-                      <span>Limite total</span>
-                      <strong>{formatMoney(account.creditLimitCents, account.currency)}</strong>
+              {debts.flatMap((debt) => debt.accounts.map((account) => {
+                const limitUsagePct = account.creditLimitCents && account.creditLimitCents > 0
+                  ? Math.min(100, Math.round((account.balanceCents / account.creditLimitCents) * 100))
+                  : null;
+                return (
+                  <button
+                    className={filters.accountId === account.id ? "account-tile liability selected-account" : "account-tile liability"}
+                    key={account.id}
+                    onClick={() => selectAccount(filters.accountId === account.id ? "all" : account.id)}
+                    type="button"
+                  >
+                    <div className="account-tile-top">
+                      <span className="account-symbol">{account.type === "credit" ? "CC" : "↘"}</span>
+                      <span className="type-tag">Dívida</span>
                     </div>
-                  )}
-                </article>
-              )))}
+                    <strong className="account-tile-name">{account.name}</strong>
+                    <p className="account-amount">{formatMoney(account.balanceCents, account.currency)}</p>
+                    <div className="account-meta">
+                      <span>{account.type === "credit" ? "Limite disponível" : "Disponível"}</span>
+                      <strong>
+                        {account.type === "credit"
+                          ? account.availableCreditCents === null ? "Não informado" : formatMoney(account.availableCreditCents, account.currency)
+                          : account.availableBalanceCents === null ? "Não informado" : formatMoney(account.availableBalanceCents, account.currency)}
+                      </strong>
+                    </div>
+                    {account.creditLimitCents !== null && (
+                      <>
+                        <div className="account-meta">
+                          <span>Limite total</span>
+                          <strong>{formatMoney(account.creditLimitCents, account.currency)}</strong>
+                        </div>
+                        {limitUsagePct !== null && (
+                          <div className="limit-meter" aria-label={`Uso do limite: ${limitUsagePct}%`}>
+                            <div className="limit-meter-track">
+                              <span className="limit-meter-fill" style={{ width: `${Math.max(limitUsagePct, 2)}%` }} />
+                            </div>
+                            <small>{limitUsagePct}% utilizado</small>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </button>
+                );
+              }))}
             </div>
           </section>
         </div>
@@ -368,6 +446,23 @@ export default function FinanceOverview({ dataset, filters, setFilters, tab, onT
               </label>
             </div>
 
+            {activeFilterChips.length > 0 && (
+              <div className="active-filters" aria-label="Filtros ativos">
+                {activeFilterChips.map((chip) => (
+                  <button
+                    aria-label={`Remover filtro ${chip.label}`}
+                    className="filter-chip"
+                    key={chip.key}
+                    onClick={chip.onRemove}
+                    type="button"
+                  >
+                    <span>{chip.label}</span>
+                    <i aria-hidden="true">×</i>
+                  </button>
+                ))}
+              </div>
+            )}
+
             <div className="transaction-list" aria-live="polite">
               {visible.length === 0 ? (
                 <div className="empty-state">
@@ -415,18 +510,35 @@ export default function FinanceOverview({ dataset, filters, setFilters, tab, onT
                     <p className="analysis-total">
                       {summary ? formatMoney(summary.expenseCents, currency) : "—"}
                     </p>
-                    {rows.map((entry) => (
-                      <div className="category-bar-row" key={entry.category}>
-                        <span className="bar-label">{entry.category}</span>
-                        <span className="bar-value">{formatMoney(entry.amountCents, currency)} · {entry.count}</span>
-                        <span className="category-bar-track">
-                          <span
-                            className="category-bar-fill"
-                            style={{ width: `${max > 0 ? Math.max(4, (entry.amountCents / max) * 100) : 0}%` }}
-                          />
-                        </span>
-                      </div>
-                    ))}
+                    {rows.map((entry) => {
+                      const sharePct = summary && summary.expenseCents > 0
+                        ? ((entry.amountCents / summary.expenseCents) * 100).toFixed(1).replace(".", ",")
+                        : "—";
+                      const ticketMedio = Math.round(entry.amountCents / Math.max(entry.count, 1));
+                      return (
+                        <button
+                          className="category-bar-row category-bar-interactive"
+                          key={entry.category}
+                          onClick={() => selectCategory(entry.category, currency)}
+                          type="button"
+                        >
+                          <span className="bar-label">{entry.category}</span>
+                          <span className="bar-value">{formatMoney(entry.amountCents, currency)} · {entry.count}</span>
+                          <span className="category-bar-track">
+                            <span
+                              className="category-bar-fill"
+                              style={{ width: `${max > 0 ? Math.max(4, (entry.amountCents / max) * 100) : 0}%` }}
+                            />
+                          </span>
+                          <span className="chart-tip" role="tooltip">
+                            <strong>{entry.category} ({currency})</strong>
+                            <span>Total: {formatMoney(entry.amountCents, currency)} ({sharePct}%)</span>
+                            <span>{entry.count} registro(s) · ticket médio {formatMoney(ticketMedio, currency)}</span>
+                            <span className="tip-hint-inline">Clique para abrir no extrato</span>
+                          </span>
+                        </button>
+                      );
+                    })}
                   </article>
                 ))}
               </div>

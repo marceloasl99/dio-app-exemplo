@@ -1,5 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
+import type { AssistantReply, RagAccountContext } from "../finance/types";
 import type { PlaidChatResponse, PlaidSandboxResponse } from "../plaid/types";
+import { simulateBankRagAssistant } from "../rag/bankAssistantSim";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
@@ -80,23 +82,24 @@ export function askPlaidSandbox(
   return invokePlaid({ question, ...(context ?? {}) });
 }
 
-interface BankAssistantReply {
-  text: string;
-  table?: Array<Record<string, string>>;
-}
-
-export async function askBankAssistant(question: string): Promise<BankAssistantReply> {
+export async function askBankAssistant(
+  question: string,
+  accountContext?: RagAccountContext,
+  options?: { simulateDelayMs?: number }
+): Promise<AssistantReply> {
   if (!bankAssistantUrl) {
-    throw new Error(
-      "A API própria do banco ainda não está configurada. Defina VITE_BANK_ASSISTANT_URL com o endereço da sua API de assistente (RAG) para habilitar esta fonte."
-    );
+    const delayMs = options?.simulateDelayMs ?? 240;
+    if (delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+    return simulateBankRagAssistant(question, accountContext);
   }
   let response: Response;
   try {
     response = await fetch(bankAssistantUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question }),
+      body: JSON.stringify({ question, ...(accountContext ? { accountContext } : {}) }),
       signal: AbortSignal.timeout(15000)
     });
   } catch (error) {
@@ -117,13 +120,19 @@ export async function askBankAssistant(question: string): Promise<BankAssistantR
   if (!payload || typeof payload !== "object" || !("text" in payload) || typeof payload.text !== "string") {
     throw new Error("A API do banco retornou uma resposta inválida.");
   }
-  const reply = payload as { text: string; table?: unknown };
+  const reply = payload as { text: string; table?: unknown; ragTrace?: unknown };
+  const ragTrace = reply.ragTrace && typeof reply.ragTrace === "object" && !Array.isArray(reply.ragTrace)
+    ? { ...(reply.ragTrace as AssistantReply["ragTrace"] & Record<string, unknown>), mode: "live" as const }
+    : undefined;
   return {
     text: reply.text,
     table: Array.isArray(reply.table)
       ? reply.table.filter((row): row is Record<string, string> =>
           typeof row === "object" && row !== null &&
           Object.values(row).every((value) => typeof value === "string"))
-      : undefined
+      : undefined,
+    ...(ragTrace && typeof ragTrace.endpoint === "string" && Array.isArray(ragTrace.steps) && Array.isArray(ragTrace.citations)
+      ? { ragTrace }
+      : {})
   };
 }
