@@ -37,6 +37,8 @@ const plaidSuggestions = [
   "Mostrar minhas contas",
   "Consultar meus saldos",
   "Ver minhas 5 últimas transações",
+  "Mostrar o extrato da conta corrente",
+  "Quais são meus três maiores padrões de gasto?",
   "Quanto gastei com transporte nos últimos 12 meses?",
   "Quanto gastei com alimentação no último ano?",
   "Resumir minhas movimentações por categoria"

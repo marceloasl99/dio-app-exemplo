@@ -326,6 +326,49 @@ function categoryMatches(transaction: PlaidTransaction, target: CategoryTarget):
   return (transaction.category ?? "").toUpperCase().includes(target.prefix);
 }
 
+const ACCOUNT_KEYWORDS: Array<{ keywords: string[]; subtypes: string[]; types: string[] }> = [
+  { keywords: ["poupanca", "poupança"], subtypes: ["savings"], types: [] },
+  { keywords: ["corrente", "debito", "débito", "checking"], subtypes: ["checking"], types: [] },
+  { keywords: ["cartao", "cartão", "credito", "crédito", "credit"], subtypes: ["credit card"], types: ["credit"] },
+  { keywords: ["invest", "brokerage"], subtypes: ["brokerage", "ira"], types: [] },
+  { keywords: ["cd", "deposito", "depósito"], subtypes: ["cd"], types: [] }
+];
+
+function accountMatchesKeywords(account: PlaidAccount, normalizedQuestion: string): boolean {
+  const subtype = normalizeText(account.subtype ?? "");
+  const type = normalizeText(account.type);
+  const name = normalizeText(`${account.name} ${account.officialName ?? ""}`);
+  const mask = account.mask ?? "";
+
+  if (mask.length >= 4 && normalizedQuestion.includes(mask)) return true;
+
+  for (const rule of ACCOUNT_KEYWORDS) {
+    if (!rule.keywords.some((keyword) => normalizedQuestion.includes(normalizeText(keyword)))) continue;
+    if (rule.subtypes.some((entry) => subtype === normalizeText(entry)) ||
+        rule.types.some((entry) => type === normalizeText(entry))) {
+      return true;
+    }
+  }
+
+  const candidates = [name, subtype, type].filter((candidate) => candidate.length > 2);
+  return candidates.some((candidate) => normalizedQuestion.includes(candidate));
+}
+
+function resolveAccountTarget(question: string, accounts: PlaidAccount[]): PlaidAccount | null {
+  const normalized = normalizeText(question);
+  const matches = accounts.filter((account) => accountMatchesKeywords(account, normalized));
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function accountLabel(account: PlaidAccount): string {
+  const mask = account.mask ? ` final ${account.mask}` : "";
+  return `${account.name}${mask}`;
+}
+
+function isConsumptionTransaction(transaction: PlaidTransaction): boolean {
+  return !/TRANSFER|LOAN_PAYMENT|CREDIT_CARD_PAYMENT/i.test(transaction.category ?? "");
+}
+
 function formatPlaidMoney(amount: number, currency: string | null): string {
   if (currency && /^[A-Z]{3}$/.test(currency)) {
     return new Intl.NumberFormat("pt-BR", { style: "currency", currency }).format(amount);
@@ -365,6 +408,101 @@ async function fetchTransactions(
   return transactions;
 }
 
+const statementLimit = 50;
+
+function answerSpendingPatterns(
+  transactions: PlaidTransaction[],
+  periodLabel: string,
+  scopeLabel: string
+): { text: string; table?: Array<Record<string, string>> } {
+  const confirmed = transactions.filter((transaction) =>
+    !transaction.pending &&
+    transaction.amount > 0 &&
+    isConsumptionTransaction(transaction)
+  );
+  if (!confirmed.length) {
+    return {
+      text: `Plaid Sandbox: não encontrei saídas confirmadas de consumo${scopeLabel} no período ${periodLabel}. As ${transactions.length} transações analisadas não têm registros confirmados que caracterizem um padrão de gasto.`
+    };
+  }
+
+  const byCurrency = new Map<string, PlaidTransaction[]>();
+  for (const transaction of confirmed) {
+    const currency = transaction.isoCurrencyCode ?? transaction.unofficialCurrencyCode ?? "Não informada";
+    const rows = byCurrency.get(currency) ?? [];
+    rows.push(transaction);
+    byCurrency.set(currency, rows);
+  }
+
+  const patterns: Array<{
+    position: number;
+    currency: string;
+    category: string;
+    outflows: number;
+    count: number;
+    share: number;
+    merchants: string[];
+  }> = [];
+  for (const [currency, rows] of byCurrency) {
+    const totalOutflows = rows.reduce((sum, transaction) => sum + transaction.amount, 0);
+    const grouped = new Map<string, PlaidTransaction[]>();
+    for (const transaction of rows) {
+      const category = transaction.category ?? "Não informada";
+      const entries = grouped.get(category) ?? [];
+      entries.push(transaction);
+      grouped.set(category, entries);
+    }
+    [...grouped.entries()]
+      .map(([category, entries]) => ({
+        category,
+        outflows: entries.reduce((sum, transaction) => sum + transaction.amount, 0),
+        count: entries.length,
+        merchants: [...new Set(entries.map((transaction) => transaction.merchantName ?? transaction.name))]
+          .sort()
+          .slice(0, 3)
+      }))
+      .sort((left, right) => right.outflows - left.outflows)
+      .slice(0, 3)
+      .forEach((entry, index) => {
+        patterns.push({
+          position: index + 1,
+          currency,
+          category: entry.category,
+          outflows: entry.outflows,
+          count: entry.count,
+          share: totalOutflows > 0 ? entry.outflows / totalOutflows : 0,
+          merchants: entry.merchants
+        });
+      });
+  }
+  patterns.sort((left, right) => right.outflows - left.outflows);
+  patterns.forEach((pattern, index) => {
+    pattern.position = index + 1;
+  });
+
+  const evidence = patterns
+    .slice(0, 3)
+    .map((pattern) =>
+      `${pattern.position}º ${pattern.category} (${formatPlaidMoney(pattern.outflows, pattern.currency)}, ` +
+      `${pattern.count} registro(s), ${Math.round(pattern.share * 100)}% das saídas em ${pattern.currency}` +
+      `${pattern.merchants.length ? `; exemplos: ${pattern.merchants.join(", ")}` : ""})`
+    )
+    .join("; ");
+
+  return {
+    text: `Plaid Sandbox: três padrões de gasto${scopeLabel} entre ${periodLabel}, calculados só com saídas confirmadas de consumo (transferências e pagamentos de dívida excluídos; pendências à parte). ${evidence}. Moedas não são convertidas.`,
+    table: patterns.slice(0, 9).map((pattern) => ({
+      Posição: `${pattern.position}º`,
+      Categoria: pattern.category,
+      Moeda: pattern.currency,
+      "Saídas confirmadas": formatPlaidMoney(pattern.outflows, pattern.currency),
+      "Participação": `${Math.round(pattern.share * 100)}%`,
+      Registros: String(pattern.count),
+      "Principais estabelecimentos": pattern.merchants.join(", ") || "Não informado"
+    }))
+  };
+}
+
 function answerPlaidQuestion(
   question: string,
   accounts: PlaidAccount[],
@@ -374,6 +512,11 @@ function answerPlaidQuestion(
   const normalized = normalizeText(question);
   const periodLabel = `${formatDateLabel(period.start)} a ${formatDateLabel(period.end)}`;
   const accountsById = new Map(accounts.map((account) => [account.accountId, account.name]));
+  const accountTarget = resolveAccountTarget(question, accounts);
+  const scopedTransactions = accountTarget
+    ? transactions.filter((transaction) => transaction.accountId === accountTarget.accountId)
+    : transactions;
+  const scopeLabel = accountTarget ? ` na conta ${accountLabel(accountTarget)}` : "";
 
   if (normalized.includes("conta") || normalized.includes("saldo")) {
     return {
@@ -390,12 +533,32 @@ function answerPlaidQuestion(
     };
   }
 
-  if (normalized.includes("ultima") || normalized.includes("transac") || normalized.includes("extrato")) {
-    const latest = [...transactions]
+  const wantsStatement = normalized.includes("extrato") || normalized.includes("listar") ||
+    (normalized.includes("transac") && !normalized.includes("ultima") && !normalized.includes("ultimas"));
+  if (wantsStatement) {
+    const sorted = [...scopedTransactions]
+      .sort((left, right) => right.date.localeCompare(left.date) || right.transactionId.localeCompare(left.transactionId));
+    const shown = sorted.slice(0, statementLimit);
+    const pendingCount = scopedTransactions.filter((transaction) => transaction.pending).length;
+    return {
+      text: `Plaid Sandbox: extrato${scopeLabel} entre ${periodLabel}; ${scopedTransactions.length} transações encontradas${accountTarget ? "" : " em todas as contas"}, ${pendingCount} pendente(s). Exibindo as ${shown.length} mais recentes${sorted.length > statementLimit ? ` de ${sorted.length}` : ""}; pendências estão identificadas e não compõem os totais.`,
+      table: shown.map((transaction) => ({
+        Data: transaction.date,
+        Descrição: transaction.merchantName ?? transaction.name,
+        Conta: accountsById.get(transaction.accountId) ?? "Conta",
+        Categoria: transaction.category ?? "Não informada",
+        Situação: transaction.pending ? "Pendente" : "Confirmada",
+        Valor: `${transaction.amount > 0 ? "−" : "+"}${formatPlaidMoney(Math.abs(transaction.amount), transaction.isoCurrencyCode ?? transaction.unofficialCurrencyCode)}`
+      }))
+    };
+  }
+
+  if (normalized.includes("ultima") || normalized.includes("ultimas") || normalized.includes("transac")) {
+    const latest = [...scopedTransactions]
       .sort((left, right) => right.date.localeCompare(left.date) || right.transactionId.localeCompare(left.transactionId))
       .slice(0, 5);
     return {
-      text: `Plaid Sandbox: analisei ${transactions.length} transações no período ${periodLabel}; abaixo estão as cinco mais recentes. Pendências estão identificadas e não compõem os totais.`,
+      text: `Plaid Sandbox: analisei ${scopedTransactions.length} transações${scopeLabel} no período ${periodLabel}; abaixo estão as cinco mais recentes. Pendências estão identificadas e não compõem os totais.`,
       table: latest.map((transaction) => ({
         Data: transaction.date,
         Descrição: transaction.merchantName ?? transaction.name,
@@ -407,22 +570,27 @@ function answerPlaidQuestion(
     };
   }
 
+  const asksPatterns = /padroes?|principais|maiores|top\b|onde (eu )?(mais )?gast|como (eu )?(estou )?gast|resumo dos meus gastos/.test(normalized);
+  if (asksPatterns) {
+    return answerSpendingPatterns(scopedTransactions, periodLabel, scopeLabel);
+  }
+
   const target = categoryFromQuestion(question);
   const asksCategorySummary = normalized.includes("categoria");
   if (!target && !asksCategorySummary) {
     return {
-      text: "Ainda não consigo responder essa pergunta usando a API. Tente consultar saldos, as cinco últimas transações, gastos com transporte/alimentação ou um resumo por categoria."
+      text: "Ainda não consigo responder essa pergunta usando a API. Tente consultar saldos, o extrato de uma conta, as cinco últimas transações, os três maiores padrões de gasto, gastos com transporte/alimentação ou um resumo por categoria."
     };
   }
 
-  const matching = transactions.filter((transaction) =>
+  const matching = scopedTransactions.filter((transaction) =>
     !transaction.pending &&
     transaction.amount !== 0 &&
     (target
       ? categoryMatches(transaction, target)
-      : Boolean(transaction.category) && !/TRANSFER|LOAN_PAYMENT|CREDIT_CARD_PAYMENT/i.test(transaction.category ?? ""))
+      : Boolean(transaction.category) && isConsumptionTransaction(transaction))
   );
-  const pendingMatches = transactions.filter((transaction) =>
+  const pendingMatches = scopedTransactions.filter((transaction) =>
     transaction.pending &&
     (target ? categoryMatches(transaction, target) : Boolean(transaction.category))
   );
@@ -463,7 +631,7 @@ function answerPlaidQuestion(
         Registros: String(entry.count)
       }));
     return {
-      text: `Plaid Sandbox: resumo por categoria entre ${periodLabel}; ${transactions.length} transações analisadas, ${matching.length} confirmadas incluídas e ${pendingMatches.length} pendentes excluídas. Valores permanecem separados por moeda.`,
+      text: `Plaid Sandbox: resumo por categoria${scopeLabel} entre ${periodLabel}; ${scopedTransactions.length} transações analisadas, ${matching.length} confirmadas incluídas e ${pendingMatches.length} pendentes excluídas. Valores permanecem separados por moeda.`,
       table
     };
   }
@@ -485,7 +653,7 @@ function answerPlaidQuestion(
     };
   });
   return {
-    text: `Plaid Sandbox: gastos em ${title} entre ${periodLabel}; analisei ${transactions.length} transações disponíveis no período, incluí ${matching.length} registros confirmados dessa categoria e excluí ${pendingMatches.length} pendentes. Créditos/devoluções são mostrados separadamente; moedas não são convertidas. Categorias ausentes não entram no total.`,
+    text: `Plaid Sandbox: gastos em ${title}${scopeLabel} entre ${periodLabel}; analisei ${scopedTransactions.length} transações disponíveis no período, incluí ${matching.length} registros confirmados dessa categoria e excluí ${pendingMatches.length} pendentes. Créditos/devoluções são mostrados separadamente; moedas não são convertidas. Categorias ausentes não entram no total.`,
     table
   };
 }
@@ -575,8 +743,10 @@ Deno.serve(async (request: Request): Promise<Response> => {
     const accounts = parseAccountsResponse(accountResponse);
     const normalizedQuestion = normalizeText(question);
     const accountsOnly = question.length > 0 &&
-      (normalizedQuestion.includes("conta") || normalizedQuestion.includes("saldo"));
-    const transactions = question.length > 0 && accountsOnly
+      (normalizedQuestion.includes("conta") || normalizedQuestion.includes("saldo")) &&
+      !["extrato", "transac", "gast", "padrao", "categoria", "aliment", "transport", "movimenta", "listar", "resum", "ultim"]
+        .some((keyword) => normalizedQuestion.includes(keyword));
+    const transactions = accountsOnly
       ? []
       : await fetchTransactions(credentials, period);
     const queriedAt = new Date().toISOString();

@@ -12,20 +12,41 @@ O projeto é uma SPA React/TypeScript publicada no GitHub Pages. O painel financ
 
 ## 🎯 Objetivo e escopo da entrega
 
-O objetivo é demonstrar, em um protótipo verificável, uma experiência de Open Finance: visualizar contas e movimentações, fazer perguntas em português sobre os dados e manter as credenciais de integração fora do navegador.
+O material original da DIO tem duas partes relacionadas, mas diferentes:
 
-O que foi implementado para atender a esse objetivo:
+1. **Exercício de MCP:** usar o Pluggy Docs MCP para consultar conceitos e endpoints; depois usar o Plaid Sandbox MCP para criar um Item fictício, consultar contas, saldos e transações pela API e explicar os resultados sem expor credenciais.
+2. **Extensão de interface:** criar uma experiência bancária responsiva com chat em português, contas, saldos e transações. A especificação propõe começar com dados de demonstração e, depois, ativar consultas de leitura pela API em um backend protegido. Não pede operações bancárias de escrita nem webhook nesta primeira versão.
 
-- Interface de banco responsiva, com chat, contas, saldos, filtros e extrato.
-- Dados fictícios determinísticos cobrindo 24 meses completos, de janeiro/2025 a dezembro/2026.
-- Respostas locais calculadas por regras explícitas, sem depender de um modelo remoto.
-- Integração opcional com Plaid Sandbox por uma função server-side no Supabase.
-- Consulta iniciada pela pergunta do usuário, com espera visível, intervalo de datas, paginação no backend e agregação por moeda.
-- Publicação da interface estática no GitHub Pages e documentação do fluxo de configuração.
+Esta entrega implementa a interface diretamente neste repositório, sem Lovable, e mantém separado o fluxo de MCP usado no ambiente de desenvolvimento do fluxo web hospedado.
+
+### 📋 O que foi pedido e o estado atual
+
+| Parte do pedido | Situação | O que existe neste projeto |
+|---|---|---|
+| Consultar a documentação Pluggy com o MCP | **Feito no fluxo de desenvolvimento** | Pluggy Docs MCP foi usado como fonte de documentação; o site não chama a API da Pluggy. |
+| Criar Item e consultar dados com Plaid Sandbox MCP | **Feito no fluxo de desenvolvimento; separado do site** | O MCP local foi configurado/usado durante a preparação. O site hospedado não executa MCP local: cria/reutiliza um Item Sandbox pela API Plaid dentro da Edge Function. |
+| Interface de chat bancário, responsiva, contas/saldos/extrato e histórico | **Feito** | Aplicação React/TypeScript publicada no GitHub Pages; sem Lovable. |
+| Começar em modo fictício e identificar os dados como demonstração | **Feito** | O histórico local contém 6 contas e 504 transações fictícias em 24 meses; fica identificado como tal e separado da Plaid Sandbox. |
+| Consulta API sob demanda, sem credenciais no navegador | **Feito para intenções limitadas** | O chat consulta contas/saldos, cinco transações recentes, gastos por alimentação/transporte e resumo por categoria. O backend pagina, agrega e mantém os tokens fora da resposta do chat. |
+| Informar período, moeda e tratamento de pendências | **Feito** | O chat informa o intervalo, não converte moedas e exclui pendências dos gastos confirmados. |
+| Explicar três padrões de gasto em linguagem simples, com evidência | **Feito** | O chat Plaid identifica os três maiores padrões de consumo por moeda, com total de saídas, participação, quantidade de registros e exemplos de estabelecimentos que sustentam cada padrão. |
+| Consultar qualquer extrato por período e conta | **Feito para o recorte pedido** | O extrato local tem filtros por período e conta. No chat Plaid é possível pedir o extrato de um período e de uma conta específica (por nome, tipo como corrente/poupança/cartão ou final do cartão); a resposta lista até 50 transações mais recentes do recorte, sempre dentro da sessão do próprio usuário. |
+| Responder livremente como uma IA generativa | **Não implementado** | “MatriX IA” usa regras determinísticas no cliente/backend; não há modelo de linguagem conectado. A resposta não deve ser confundida com análise de uma IA generativa. |
+| Operações de escrita, webhooks e escala de produção | **Fora do escopo atual** | Não há pagamentos, transferências, webhooks ou garantia de capacidade para um milhão de clientes; são explicitamente separados da demonstração educacional. |
+
+O fluxo de MCP de desenvolvimento e a integração do site são evidências distintas: o site não recebe o token criado pelo MCP. Para funcionar no GitHub Pages, ele cria/reutiliza um Item Sandbox próprio por sessão e chama a API pelo Supabase.
+
+### O que falta para completar a extensão
+
+- Preparar/selecionar dados Sandbox que demonstrem categorias relevantes. A Sandbox pode não ter registros para uma categoria perguntada; em uma consulta publicada, “transporte” não teve correspondências e a resposta correta foi zero, sem inventar gastos.
+- Se a avaliação exigir comprovação das etapas MCP na própria entrega, anexar evidências não sensíveis da consulta Pluggy e da criação/consulta Plaid feita no cliente MCP. O site não substitui nem hospeda esses servidores.
+- Conectar um LLM só se isso fizer parte de um requisito adicional; a regra atual prioriza totais verificáveis e não afirma que usa IA generativa.
+
+O que já foi publicado e validado: GitHub Pages, Supabase Edge Function e migration de armazenamento protegido de Items. Os testes unitários, smoke test desktop/mobile e build passaram; também foi feita uma consulta ponta a ponta pelo chat publicado.
 
 ### Sobre a escolha de ferramentas
 
-O protótipo foi desenvolvido diretamente neste repositório, sem usar o Lovable. O **GitHub** guarda o código e publica o frontend; o **Supabase** autentica a sessão de demonstração e executa chamadas server-side; a **Plaid Sandbox** fornece instituições, contas e transações sintéticas. O **Pluggy Docs MCP** e o **Plaid MCP** são ferramentas de apoio ao desenvolvimento/consulta de documentação — não são executados pelo site hospedado.
+O protótipo foi desenvolvido diretamente neste repositório, sem usar o Lovable. O **GitHub** guarda o código e publica o frontend; o **Supabase** autentica a sessão de demonstração e executa chamadas server-side; a **Plaid Sandbox** fornece instituições, contas e transações sintéticas. No trabalho de desenvolvimento, o **Pluggy Docs MCP** foi usado para documentação e o **Plaid Sandbox MCP** para preparar/consultar dados de teste. Nenhum desses servidores MCP é executado pelo site hospedado.
 
 ## 🧭 Como usar
 
@@ -36,7 +57,7 @@ No topo do chat, selecione a fonte:
 | Histórico fictício | JSON de demonstração empacotado com o frontend; respostas calculadas no navegador | “Compare março de 2025 com março de 2026”; “Mostre o histórico dos últimos 24 meses” |
 | Plaid Sandbox (API) | Item de teste associado à sessão no backend Supabase; consultado ao enviar cada pergunta | “Quanto gastei com transporte nos últimos 12 meses?”; “Ver minhas cinco últimas transações”; “Consultar meus saldos” |
 
-O modo Plaid dá suporte a consultas de contas/saldos, últimas transações, gastos com **transporte** ou **alimentação**, e resumo por categoria. “Últimos 12 meses”/“último ano” significa janela móvel de 365 dias; “ano passado” significa ano-calendário anterior; uma pergunta sem período usa os últimos 90 dias. O backend também aceita um ano explícito. A resposta inclui o intervalo consultado e não converte moedas.
+O modo Plaid dá suporte a consultas de contas/saldos, últimas transações, extrato por período e conta, três maiores padrões de gasto com evidência, gastos com **transporte** ou **alimentação**, e resumo por categoria. “Últimos 12 meses”/“último ano” significa janela móvel de 365 dias; “ano passado” significa ano-calendário anterior; uma pergunta sem período usa os últimos 90 dias. O backend também aceita um ano explícito. A resposta inclui o intervalo consultado e não converte moedas.
 
 O chat Plaid devolve totais e tabelas resumidas, não envia todo o extrato ao navegador. A seção separada **Consultar Plaid Sandbox** pode mostrar até 100 transações recentes para inspeção manual. Erros da API são apresentados como erro; a aplicação não troca silenciosamente para os dados locais.
 
