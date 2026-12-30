@@ -213,7 +213,7 @@ export default function AnalyticsDashboard({ dataset }: AnalyticsDashboardProps)
   const yearMax = Math.max(...yearRows.flatMap((row) => [row.inflows, row.outflows]), 1);
 
   return (
-    <section className="insights-section" aria-label="Painel de análises">
+    <section className="insights-section" id="insights" aria-label="Painel de análises">
       <div className="insights-heading">
         <div>
           <p className="eyebrow">PAINEL DE ANÁLISES</p>
