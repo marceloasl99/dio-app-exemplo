@@ -43,6 +43,7 @@ async function assertText(locator, text, message) {
 
     await page.goto(url, { waitUntil: "networkidle" });
     await assertText(page.locator(".demo-badge"), "Demonstração · Dados fictícios", "Fictional-data badge is missing");
+    await assertText(page.locator(".plaid-panel"), "Consultar Plaid Sandbox", "Plaid Sandbox API panel did not render");
     await assertText(page.locator(".debt-section"), "Limite disponível", "Credit-card available limit is not shown");
     await assertText(page.locator(".balance-grid"), "EUR", "EUR account was omitted from the available-balance summary");
     await assertText(page.locator(".balance-grid"), "Não informado", "Missing EUR available balance should not be inferred");

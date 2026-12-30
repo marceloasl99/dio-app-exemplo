@@ -1,0 +1,4 @@
+project_id = "hmohswuhertuwwtstvdk"
+
+[functions.plaid-sandbox-data]
+verify_jwt = true

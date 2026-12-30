@@ -12,6 +12,7 @@
     "generate:data": "node scripts/generate-financial-demo.mjs"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
     "@vitejs/plugin-react": "^5.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

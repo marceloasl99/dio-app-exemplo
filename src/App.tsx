@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import demoData from "./data/financial-demo.json";
 import AssistantPanel, { type ChatMessage, type ChatSession } from "./components/AssistantPanel";
 import FinanceOverview from "./components/FinanceOverview";
+import PlaidSandboxPanel from "./components/PlaidSandboxPanel";
 import { answerQuestion, DEFAULT_FILTERS } from "./lib/finance/calculations";
 import type { FinanceDataset, FinanceFilters } from "./lib/finance/types";
 
@@ -201,10 +202,11 @@ export default function App() {
           />
           <FinanceOverview dataset={dataset} filters={filters} setFilters={setFilters} />
         </div>
+        <PlaidSandboxPanel />
 
         <footer className="app-footer">
           <span>MatriX Bank · Projeto educacional DIO</span>
-          <span>Dados locais fictícios · Atualização não é em tempo real</span>
+          <span>Extrato local fictício · Plaid Sandbox disponível sob demanda</span>
         </footer>
       </main>
     </div>

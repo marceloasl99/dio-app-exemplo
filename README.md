@@ -8,16 +8,17 @@ Aplicação educacional de banco fictício com chat financeiro em português. O 
 
 **https://marceloasl99.github.io/dio-app-exemplo/**
 
-Publicado via GitHub Pages (branch `gh-pages`, build estático do Vite).
+Publicado via GitHub Pages (branch `gh-pages`, build estático do Vite). A tela local funciona sem configuração; a consulta real ao Plaid Sandbox fica habilitada depois de configurar o projeto Supabase e os segredos do backend.
 
 ## Entrega e escopo
 
 - **Interface:** React, TypeScript e Vite; chat e resumo financeiro em uma aplicação responsiva.
 - **Período demonstrado:** 1º de janeiro a 31 de dezembro de 2026.
-- **Fonte de dados:** `src/data/financial-demo.json`, gerado localmente; seis contas e 252 transações, 21 por mês, com exatamente três pendentes.
-- **Assistente:** respostas calculadas em código, sem um modelo de IA ou chamada de API em tempo de execução. Entende consultas de contas/saldos, últimas transações, categorias, alimentação, entradas/saídas, pendências e visão mensal.
+- **Demonstração local:** `src/data/financial-demo.json`, com seis contas e 252 transações, 21 por mês, incluindo exatamente três pendentes.
+- **Plaid Sandbox:** consulta sob demanda por função server-side do Supabase; o access token fica apenas como segredo no backend.
+- **Assistente:** respostas do extrato local calculadas em código, sem um modelo de IA remoto. Entende consultas de contas/saldos, últimas transações, categorias, alimentação, entradas/saídas, pendências e visão mensal.
 - **Uso somente leitura:** não há pagamentos, transferências, contratação de crédito ou outras operações de escrita.
-- **Hospedagem:** ainda não implantada. O projeto pode ser executado localmente; esta documentação não anuncia uma URL de app publicada.
+- **Webhooks:** não implementados nesta versão; o roteiro da atividade pede explicitamente consultas iniciadas pelo usuário, sem webhook.
 
 ### Plano registrado antes da implementação
 
@@ -121,9 +122,41 @@ scripts/
   generate-financial-demo.mjs     Geração determinística dos dados
 tests/
   ui-smoke.cjs                    Smoke test Playwright desktop/celular
+supabase/
+  config.toml                     JWT obrigatório na Edge Function
+  functions/plaid-sandbox-data/   Proxy seguro para a API Plaid Sandbox
 ```
 
-A camada de dados pode ser substituída futuramente por uma API de backend seguro. Nesta entrega, `PLAID_*` e `PLUGGY_*` em `.env.example` são apenas nomes de referência para uma integração futura: a interface não carrega essas variáveis e não faz chamadas bancárias.
+A demonstração local continua disponível como fallback. A consulta Plaid é independente e requer a configuração do Supabase abaixo. O app não envia chaves Plaid nem chama a API bancária diretamente do navegador.
+
+## Plaid Sandbox via Supabase
+
+Este fluxo segue o roteiro DIO: o **Plaid Sandbox MCP** cria o Item de teste e fornece o access token; a aplicação faz consultas somente de leitura à API Sandbox. A Edge Function busca contas em `/accounts/get` e transações dos últimos 90 dias em `/transactions/get`, percorrendo todas as páginas (`count`, `offset`, `total_transactions`). Ela não retorna nem armazena o access token no navegador.
+
+### 1. Criar e configurar o projeto Supabase
+
+1. Crie um projeto Supabase e habilite **Anonymous Sign-Ins** em Authentication → Sign In / Providers. Isso permite que o professor teste sem receber uma credencial de conta; cada navegador obtém uma sessão anônima.
+2. No repositório GitHub, cadastre `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` em **Settings → Secrets and variables → Actions → Variables**. São configuração pública do cliente Supabase; a autorização dos dados depende da autenticação e da função, não de esconder a anon key.
+3. Para desenvolvimento local, copie os mesmos dois valores para `.env.local` (arquivo ignorado pelo Git). A URL do projeto é `https://hmohswuhertuwwtstvdk.supabase.co`; copie a **publishable/anon key** em Project Settings → API Keys. Nunca use a secret/service-role key no frontend.
+4. No Supabase, adicione em **Edge Functions → Secrets**: `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ACCESS_TOKEN` e `ALLOWED_ORIGINS`. Use somente credenciais Sandbox recém-rotacionadas. `ALLOWED_ORIGINS` deve conter `https://marceloasl99.github.io,http://localhost:5173,http://127.0.0.1:5173`.
+5. Obtenha/crie um Item Sandbox com o MCP Plaid e salve o access token somente como `PLAID_ACCESS_TOKEN` nos segredos da Edge Function. Como as credenciais anteriores foram compartilhadas durante a preparação, revogue/rotacione o Plaid Sandbox secret e gere um novo access token antes de publicar. Não os cole no código, no `.env` do frontend ou no chat.
+6. Instale e autentique a CLI do Supabase com um **Personal Access Token** (a senha do painel ou do banco não é usada), associe a pasta ao projeto e publique:
+
+```bash
+npx supabase login
+npx supabase link --project-ref hmohswuhertuwwtstvdk
+npx supabase functions deploy plaid-sandbox-data
+```
+
+`supabase/config.toml` exige JWT. O frontend inicia uma sessão anônima e a função valida essa sessão antes de usar os segredos Plaid. Para publicar novamente a interface, faça push para `main`; o workflow do GitHub Pages compila o app com as duas variáveis `VITE_SUPABASE_*`.
+
+Se as variáveis públicas ainda não estiverem configuradas, o app continua utilizável com dados fictícios e informa que a integração não está configurada. Erros de autenticação ou de API são mostrados sem exibir chaves ou tokens.
+
+## Escopo Pluggy e webhooks no exercício
+
+- **Pluggy Docs MCP:** `https://mcp.pluggy.ai/mcp` é usado pelo assistente de desenvolvimento para consultar documentação. O exercício não pede que o site consulte contas Pluggy; Client ID/Secret Pluggy não são necessários para essa entrega.
+- **Plaid Sandbox MCP:** prepara o Item/token de Sandbox; o backend usa o token para consultar os endpoints Plaid. MCP é ferramenta do ambiente de desenvolvimento, não endpoint para o navegador.
+- **Webhooks:** o roteiro da atividade diz para não implementar webhook nesta primeira versão; as consultas começam quando o usuário solicita. Um webhook futuro precisaria de URL HTTPS pública, validação da origem/autenticidade e tratamento idempotente no backend; o evento apenas avisa que a API deve ser consultada novamente.
 
 ## MCP da Pluggy e Plaid Sandbox
 
@@ -170,16 +203,17 @@ O servidor oficial do toolkit Plaid usa STDIO e pode ser iniciado via `uvx`. Con
 
 O cliente deve oferecer mecanismo de entrada segura para substituir `${input:...}`; adapte a sintaxe ao seu cliente MCP. Não salve valores reais neste repositório nem em configurações compartilhadas. O servidor pode pesquisar documentação, preparar dados fictícios e obter tokens do Sandbox, conforme as ferramentas disponíveis no toolkit. Consulte as instruções oficiais e atualizadas em [plaid/ai-coding-toolkit — sandbox](https://github.com/plaid/ai-coding-toolkit/tree/main/sandbox).
 
-**Importante:** Client ID, secret e access token da Plaid são segredos de desenvolvimento. Não os inclua em prompts públicos, arquivos versionados, frontend, screenshots ou histórico do Git. O `.env.example` contém nomes vazios; o app não consome essas variáveis.
+**Importante:** Client ID, secret e access token da Plaid são segredos de desenvolvimento. Não os inclua em prompts públicos, arquivos versionados, frontend, screenshots ou histórico do Git. O app não envia esses valores ao navegador.
 
 ## Segurança e publicação no GitHub
 
 - `.gitignore` exclui `.env`, arquivos `.env.*` (mantendo apenas `.env.example`), `pluggy.txt`, PDFs, `node_modules/`, `dist/` e saídas de testes.
 - `.env.example` contém apenas nomes de configuração sem valores.
 - Não há credenciais ou identidade pessoal no dataset fictício.
-- Não há conexão ativa com Plaid ou Pluggy, nem alegação de conexão ativa na interface.
+- Pluggy API não é chamada; Pluggy MCP é somente documentação.
+- Plaid Sandbox é consultado somente quando configurado e solicitado; a interface não indica conexão antes de uma resposta bem-sucedida.
 - Repositório: [marceloasl99/dio-app-exemplo](https://github.com/marceloasl99/dio-app-exemplo).
-- **App publicado:** não configurado. O repositório GitHub não é, por si só, uma hospedagem da aplicação.
+- **App publicado:** [GitHub Pages](https://marceloasl99.github.io/dio-app-exemplo/); o painel Plaid requer configuração do Supabase.
 
 ## Auto-revisão dos critérios de aceite
 
@@ -194,6 +228,7 @@ O cliente deve oferecer mecanismo de entrada segura para substituir `${input:...
 | Moedas separadas e convenção Plaid respeitada | Implementado e testado |
 | Transferências, dívidas e limites separados do consumo/saldo | Implementado |
 | Nova conversa e histórico local | Implementados e cobertos pelo smoke test |
+| Plaid `/accounts/get` e `/transactions/get` server-side | Implementados; precisam de secrets e deploy Supabase |
 | MCPs Pluggy e Plaid documentados sem segredos no app | Documentado; não usado em runtime |
 | Pagamentos, transferências e outras operações de escrita | Não incluídos |
 
