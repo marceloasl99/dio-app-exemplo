@@ -12,6 +12,12 @@ interface MonthlyFlowPanelProps {
 
 const CURRENCIES: Currency[] = ["BRL", "USD", "EUR"];
 const CHART_HEIGHT = 170;
+const LINE_W = 720;
+const LINE_H = 210;
+const LINE_PAD_TOP = 12;
+const LINE_PAD_BOTTOM = 30;
+
+type ChartType = "bars" | "lines";
 
 function shortMonth(month: string): string {
   const [year, monthNumber] = month.split("-").map(Number);
@@ -30,6 +36,7 @@ export default function MonthlyFlowPanel({ dataset, filters, setFilters, onOpenM
     [monthly]
   );
   const [selectedYear, setSelectedYear] = useState(() => years.at(-1) ?? "");
+  const [chartType, setChartType] = useState<ChartType>("lines");
   const year = years.includes(selectedYear) ? selectedYear : years.at(-1) ?? "";
   const months = monthly.filter((month) => month.month.startsWith(`${year}-`));
 
@@ -47,6 +54,23 @@ export default function MonthlyFlowPanel({ dataset, filters, setFilters, onOpenM
   );
   const maxValue = Math.max(...months.flatMap((month) => [month.inflowsCents, month.outflowsCents]), 1);
   const barHeight = (cents: number) => Math.max(cents > 0 ? 4 : 2, (cents / maxValue) * CHART_HEIGHT);
+
+  const plotTop = LINE_PAD_TOP;
+  const plotBottom = LINE_H - LINE_PAD_BOTTOM;
+  const plotWidth = LINE_W;
+  const linePoints = (pick: (month: (typeof months)[number]) => number) =>
+    months.map((month, index) => {
+      const x = ((index + 0.5) / months.length) * plotWidth;
+      const y = plotTop + (1 - pick(month) / maxValue) * (plotBottom - plotTop);
+      return { x, y, month };
+    });
+  const inflowPoints = linePoints((month) => month.inflowsCents);
+  const outflowPoints = linePoints((month) => month.outflowsCents);
+  const toPath = (points: Array<{ x: number; y: number }>) =>
+    points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(" ");
+  const inflowArea = inflowPoints.length
+    ? `${toPath(inflowPoints)} L${inflowPoints.at(-1)!.x.toFixed(1)},${plotBottom} L${inflowPoints[0].x.toFixed(1)},${plotBottom} Z`
+    : "";
 
   function changeCurrency(value: string) {
     setFilters((current) => ({ ...current, currency: value }));
@@ -83,6 +107,24 @@ export default function MonthlyFlowPanel({ dataset, filters, setFilters, onOpenM
             <option value="all">Moeda: principal ({currency})</option>
             {CURRENCIES.map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
+          <div className="chart-type-toggle" role="group" aria-label="Tipo de gráfico">
+            <button
+              aria-pressed={chartType === "lines"}
+              className={chartType === "lines" ? "chart-type-btn active" : "chart-type-btn"}
+              onClick={() => setChartType("lines")}
+              type="button"
+            >
+              Linhas
+            </button>
+            <button
+              aria-pressed={chartType === "bars"}
+              className={chartType === "bars" ? "chart-type-btn active" : "chart-type-btn"}
+              onClick={() => setChartType("bars")}
+              type="button"
+            >
+              Barras
+            </button>
+          </div>
         </div>
       </div>
 
@@ -107,28 +149,57 @@ export default function MonthlyFlowPanel({ dataset, filters, setFilters, onOpenM
         </article>
       </div>
 
-      <div className="flow-chart" role="group" aria-label={`Entradas e saídas por mês em ${currency}`}>
-        {months.map((month) => {
-          const isActive = filters.month === month.month;
-          return (
-            <button
-              aria-label={`${monthName(month.month)}: entradas ${formatMoney(month.inflowsCents, currency)}, saídas ${formatMoney(month.outflowsCents, currency)}`}
-              aria-pressed={isActive}
-              className={isActive ? "flow-col active" : "flow-col"}
-              key={month.month}
-              onClick={() => onOpenMonth(month.month)}
-              title={`${monthName(month.month)} — entradas +${formatMoney(month.inflowsCents, currency)} · saídas −${formatMoney(month.outflowsCents, currency)} · ${month.count} registros`}
-              type="button"
-            >
-              <span className="flow-bars">
-                <span className="flow-bar inflow" style={{ height: `${barHeight(month.inflowsCents)}px` }} />
-                <span className="flow-bar outflow" style={{ height: `${barHeight(month.outflowsCents)}px` }} />
-              </span>
-              <small>{shortMonth(month.month)}</small>
-            </button>
-          );
-        })}
-      </div>
+      {chartType === "lines" ? (
+        <svg
+          aria-label={`Gráfico de linhas de entradas e saídas por mês em ${currency}`}
+          className="flow-linechart"
+          preserveAspectRatio="xMidYMid meet"
+          role="img"
+          viewBox={`0 0 ${LINE_W} ${LINE_H}`}
+        >
+          {[0.25, 0.5, 0.75].map((ratio) => {
+            const y = plotTop + (1 - ratio) * (plotBottom - plotTop);
+            return <line className="flow-gridline" key={ratio} x1="0" x2={LINE_W} y1={y} y2={y} />;
+          })}
+          {inflowArea && <path className="flow-area inflow" d={inflowArea} />}
+          <path className="flow-line inflow" d={toPath(inflowPoints)} />
+          <path className="flow-line outflow" d={toPath(outflowPoints)} />
+          {inflowPoints.map((point) => (
+            <circle className="flow-dot inflow" cx={point.x} cy={point.y} key={`i-${point.month.month}`} r="3.4" />
+          ))}
+          {outflowPoints.map((point) => (
+            <circle className="flow-dot outflow" cx={point.x} cy={point.y} key={`o-${point.month.month}`} r="3.4" />
+          ))}
+          {inflowPoints.map((point, index) => (
+            <text className="flow-axis-label" key={`l-${index}`} textAnchor="middle" x={point.x} y={LINE_H - 8}>
+              {shortMonth(point.month.month)}
+            </text>
+          ))}
+        </svg>
+      ) : (
+        <div className="flow-chart" role="group" aria-label={`Entradas e saídas por mês em ${currency}`}>
+          {months.map((month) => {
+            const isActive = filters.month === month.month;
+            return (
+              <button
+                aria-label={`${monthName(month.month)}: entradas ${formatMoney(month.inflowsCents, currency)}, saídas ${formatMoney(month.outflowsCents, currency)}`}
+                aria-pressed={isActive}
+                className={isActive ? "flow-col active" : "flow-col"}
+                key={month.month}
+                onClick={() => onOpenMonth(month.month)}
+                title={`${monthName(month.month)} — entradas +${formatMoney(month.inflowsCents, currency)} · saídas −${formatMoney(month.outflowsCents, currency)} · ${month.count} registros`}
+                type="button"
+              >
+                <span className="flow-bars">
+                  <span className="flow-bar inflow" style={{ height: `${barHeight(month.inflowsCents)}px` }} />
+                  <span className="flow-bar outflow" style={{ height: `${barHeight(month.outflowsCents)}px` }} />
+                </span>
+                <small>{shortMonth(month.month)}</small>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div className="flow-legend">
         <span><i className="legend-dot inflow" /> Entradas</span>

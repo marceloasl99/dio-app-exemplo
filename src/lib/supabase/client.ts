@@ -46,10 +46,51 @@ async function invokePlaid<T>(body: Record<string, string>): Promise<T> {
   return data;
 }
 
+const bankAssistantUrl = import.meta.env.VITE_BANK_ASSISTANT_URL?.trim();
+
+export const bankAssistantConfigured = Boolean(bankAssistantUrl);
+
 export function fetchPlaidSandboxData(): Promise<PlaidSandboxResponse> {
   return invokePlaid({});
 }
 
 export function askPlaidSandbox(question: string): Promise<PlaidChatResponse> {
   return invokePlaid({ question });
+}
+
+interface BankAssistantReply {
+  text: string;
+  table?: Array<Record<string, string>>;
+}
+
+export async function askBankAssistant(question: string): Promise<BankAssistantReply> {
+  if (!bankAssistantUrl) {
+    throw new Error(
+      "A API própria do banco ainda não está configurada. Defina VITE_BANK_ASSISTANT_URL com o endereço da sua API de assistente (RAG) para habilitar esta fonte."
+    );
+  }
+  const response = await fetch(bankAssistantUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question })
+  });
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message = payload && typeof payload === "object" && "message" in payload && typeof payload.message === "string"
+      ? payload.message
+      : `A API do banco respondeu com HTTP ${response.status}.`;
+    throw new Error(message);
+  }
+  if (!payload || typeof payload !== "object" || !("text" in payload) || typeof payload.text !== "string") {
+    throw new Error("A API do banco retornou uma resposta inválida.");
+  }
+  const reply = payload as { text: string; table?: unknown };
+  return {
+    text: reply.text,
+    table: Array.isArray(reply.table)
+      ? reply.table.filter((row): row is Record<string, string> =>
+          typeof row === "object" && row !== null &&
+          Object.values(row).every((value) => typeof value === "string"))
+      : undefined
+  };
 }

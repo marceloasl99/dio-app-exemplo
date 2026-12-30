@@ -48,9 +48,14 @@ async function assertText(locator, text, message) {
     await assertText(page.locator(".balance-grid"), "EUR", "EUR account was omitted from the available-balance summary");
     await assertText(page.locator(".balance-grid"), "Não informado", "Missing EUR available balance should not be inferred");
     await assertText(page.locator(".flow-panel"), "Entradas e saídas por mês", "Monthly cash-flow panel did not render");
-    if (await page.locator(".flow-col").count() !== 12) {
-      throw new Error("Expected 12 monthly columns in the cash-flow chart");
+    if (await page.locator(".flow-linechart").count() !== 1) {
+      throw new Error("Expected the line chart to render by default");
     }
+    await page.locator(".chart-type-btn", { hasText: "Barras" }).click();
+    if (await page.locator(".flow-col").count() !== 12) {
+      throw new Error("Expected 12 monthly columns in the cash-flow bar chart");
+    }
+    await page.locator(".chart-type-btn", { hasText: "Linhas" }).click();
 
     await page.getByRole("tab", { name: "Contas" }).click();
     await assertText(page.locator(".tab-panel"), "Limite disponível", "Credit-card available limit is not shown");
@@ -59,18 +64,16 @@ async function assertText(locator, text, message) {
     await page.getByRole("tab", { name: "Extrato" }).click();
     await assertText(page.locator(".transaction-list"), "Mercado do Bairro", "Local transaction data did not render");
     await assertText(page.locator(".activity-title"), "504 movimentações", "Expected the full two-year dataset");
-    const dataSource = page.getByLabel("Fonte dos dados do chat");
+    const dataSource = page.getByLabel("Fonte dos dados do assistente");
     await dataSource.selectOption("plaid");
-    await assertText(page.locator(".assistant-header"), "Plaid Sandbox · API sob demanda", "Plaid chat mode was not selected");
+    await assertText(page.locator(".assistant-header"), "Plaid Sandbox (API)", "Plaid chat mode was not selected");
     await assertText(page.locator(".quick-prompts"), "transporte nos últimos 12 meses", "Plaid-specific questions were not shown");
+    await assertText(page.locator(".quick-prompts"), "padrões de gasto", "Plaid spending-pattern question is missing");
     await dataSource.selectOption("demo");
     await page.locator(".theme-dot.dark").click();
     await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
     await page.locator(".theme-dot.light").click();
     await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
-    if (!(await page.getByLabel("Enviar mensagem").isDisabled())) {
-      throw new Error("Empty messages should not be sendable");
-    }
 
     await page.locator(".prompt-chip").filter({ hasText: "Quanto gastei com alimentação?" }).click();
     await page.getByText("Gastos em Alimentação", { exact: false }).waitFor({ state: "visible", timeout: 5000 });
@@ -94,22 +97,10 @@ async function assertText(locator, text, message) {
     await page.getByLabel("Filtrar por mês").selectOption("2025-03");
     await assertText(page.locator(".activity-title"), "21 de 504", "The 2025 month filter did not reduce the statement");
 
-    const composer = page.getByLabel("Escreva sua pergunta financeira");
-    const userMessageCount = await page.locator(".chat-message.user").count();
-    await composer.fill("linha 1");
-    await composer.press("Shift+Enter");
-    if ((await composer.inputValue()) !== "linha 1\n") {
-      throw new Error("Shift+Enter should insert a line break without sending");
-    }
-    if ((await page.locator(".chat-message.user").count()) !== userMessageCount) {
-      throw new Error("Shift+Enter unexpectedly submitted a chat message");
-    }
-
-    await composer.fill("Mostrar minhas contas");
-    await composer.press("Enter");
+    await page.locator(".prompt-chip").filter({ hasText: "Mostrar minhas contas" }).click();
     await page.waitForFunction(() => document.body.innerText.includes("Posição das contas em 31/12/2026"));
     await page.locator(".assistant-header .button-quiet").click();
-    await assertText(page.locator(".chat-thread"), "Olá! Sou a MatriX IA", "New conversation did not reset the chat");
+    await assertText(page.locator(".chat-thread"), "Olá! Sou o assistente MatriX", "New conversation did not reset the chat");
 
     const historyCount = await page.locator(".history-item").count();
     if (historyCount < 2) throw new Error("Conversation history was not saved");
@@ -122,8 +113,8 @@ async function assertText(locator, text, message) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload({ waitUntil: "networkidle" });
     const badge = await page.locator(".demo-badge").boundingBox();
-    const composerBounds = await page.locator(".composer").boundingBox();
-    if (!badge || !composerBounds || badge.x < 0 || badge.x + badge.width > 390 || composerBounds.x < 0 || composerBounds.x + composerBounds.width > 390) {
+    const suggestionsBounds = await page.locator(".suggestions-panel").boundingBox();
+    if (!badge || !suggestionsBounds || badge.x < 0 || badge.x + badge.width > 390 || suggestionsBounds.x < 0 || suggestionsBounds.x + suggestionsBounds.width > 390) {
       throw new Error("Mobile layout overflows the viewport");
     }
     await page.locator(".mobile-history summary").click();

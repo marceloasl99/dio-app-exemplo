@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import demoData from "./data/financial-demo.json";
-import AssistantPanel, { type ChatMessage, type ChatSession } from "./components/AssistantPanel";
+import AssistantPanel, { type ChatDataSource, type ChatMessage, type ChatSession } from "./components/AssistantPanel";
 import FinanceOverview, { type DashboardTab } from "./components/FinanceOverview";
 import MonthlyFlowPanel from "./components/MonthlyFlowPanel";
 import PlaidSandboxPanel from "./components/PlaidSandboxPanel";
 import { answerQuestion, DEFAULT_FILTERS } from "./lib/finance/calculations";
-import { askPlaidSandbox, supabaseClient } from "./lib/supabase/client";
+import { askBankAssistant, askPlaidSandbox, supabaseClient } from "./lib/supabase/client";
 import type { FinanceDataset, FinanceFilters } from "./lib/finance/types";
 
 const dataset = demoData as FinanceDataset;
@@ -29,7 +29,7 @@ function welcomeMessage(): ChatMessage {
     id: createId(),
     role: "assistant",
     createdAt: new Date().toISOString(),
-    text: "Olá! Sou a MatriX IA. O que você quer entender sobre suas finanças?\n\nPosso resumir o histórico fictício de 2025 e 2026, explicar entradas e saídas ou comparar gastos por categoria e moeda."
+    text: "Olá! Sou o assistente MatriX. Escolha uma das perguntas rápidas abaixo — as respostas são calculadas a partir dos dados selecionados, sem IA generativa."
   };
 }
 
@@ -65,7 +65,7 @@ export default function App() {
     () => localStorage.getItem(ACTIVE_SESSION_KEY) ?? ""
   );
   const [filters, setFilters] = useState<FinanceFilters>(DEFAULT_FILTERS);
-  const [dataSource, setDataSource] = useState<"demo" | "plaid">(
+  const [dataSource, setDataSource] = useState<ChatDataSource>(
     () => supabaseClient ? "plaid" : "demo"
   );
   const [loadingSessionId, setLoadingSessionId] = useState<string | null>(null);
@@ -128,7 +128,9 @@ export default function App() {
     try {
       const reply = selectedDataSource === "plaid"
         ? await askPlaidSandbox(text).then(({ text: replyText, table }) => ({ text: replyText, table }))
-        : answerQuestion(text, dataset, filters);
+        : selectedDataSource === "bank"
+          ? await askBankAssistant(text)
+          : answerQuestion(text, dataset, filters);
       const assistantMessage: ChatMessage = {
         id: createId(),
         role: "assistant",
@@ -198,7 +200,7 @@ export default function App() {
 
         <nav className="primary-nav" aria-label="Navegação principal">
           <button className={activeSection === "chat-main" ? "nav-link active" : "nav-link"} onClick={() => navigateTo("chat-main")} type="button">
-            <span className="nav-glyph">◉</span><span>MatriX IA</span>
+            <span className="nav-glyph">◉</span><span>Assistente</span>
           </button>
           <button className={activeSection === "dashboard" ? "nav-link active" : "nav-link"} onClick={() => navigateToDashboard("contas")} type="button">
             <span className="nav-glyph">▦</span><span>Contas e saldos</span>

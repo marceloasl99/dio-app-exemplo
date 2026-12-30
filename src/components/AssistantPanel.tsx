@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef } from "react";
+import { bankAssistantConfigured } from "../lib/supabase/client";
 import type { AssistantReply } from "../lib/finance/types";
 
 export interface ChatMessage extends AssistantReply {
@@ -14,12 +15,14 @@ export interface ChatSession {
   messages: ChatMessage[];
 }
 
+export type ChatDataSource = "demo" | "plaid" | "bank";
+
 interface AssistantPanelProps {
   session: ChatSession;
   sessions: ChatSession[];
-  dataSource: "demo" | "plaid";
+  dataSource: ChatDataSource;
   onNewConversation: () => void;
-  onDataSourceChange: (source: "demo" | "plaid") => void;
+  onDataSourceChange: (source: ChatDataSource) => void;
   onSelectConversation: (id: string) => void;
   onSendMessage: (text: string) => void;
   isLoading: boolean;
@@ -44,6 +47,25 @@ const plaidSuggestions = [
   "Resumir minhas movimentações por categoria"
 ];
 
+const bankSuggestions = [
+  "O que é Open Finance e como funciona?",
+  "Como funcionam os juros do cheque especial?",
+  "Quais são os cuidados para não cair em golpes?",
+  "Como organizar meu orçamento mensal?"
+];
+
+const SOURCE_LABELS: Record<ChatDataSource, string> = {
+  demo: "Histórico fictício",
+  plaid: "Plaid Sandbox (API)",
+  bank: "API do banco (RAG)"
+};
+
+const SOURCE_DESCRIPTIONS: Record<ChatDataSource, string> = {
+  demo: "respostas locais sobre dados fictícios",
+  plaid: "consultas reais à Plaid Sandbox",
+  bank: "API própria do banco com RAG"
+};
+
 export default function AssistantPanel({
   session,
   sessions,
@@ -54,9 +76,12 @@ export default function AssistantPanel({
   onSendMessage,
   isLoading
 }: AssistantPanelProps) {
-  const [draft, setDraft] = useState("");
   const messageListRef = useRef<HTMLDivElement>(null);
-  const suggestions = dataSource === "plaid" ? plaidSuggestions : demoSuggestions;
+  const suggestions = dataSource === "plaid"
+    ? plaidSuggestions
+    : dataSource === "bank"
+      ? bankSuggestions
+      : demoSuggestions;
 
   useEffect(() => {
     messageListRef.current?.scrollTo({
@@ -65,46 +90,36 @@ export default function AssistantPanel({
     });
   }, [session.messages, isLoading]);
 
-  function submit(text = draft) {
+  function submit(text: string) {
     const clean = text.trim();
     if (!clean || isLoading) return;
     onSendMessage(clean);
-    setDraft("");
-  }
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    submit();
-  }
-
-  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      submit();
-    }
   }
 
   return (
-    <section className="assistant-panel" id="chat-main" aria-label="Conversa com MatriX IA">
+    <section className="assistant-panel" id="chat-main" aria-label="Perguntas frequentes financeiras">
       <header className="assistant-header">
         <div className="assistant-identity">
           <div className="assistant-avatar">M</div>
           <div>
-            <h2>MatriX IA</h2>
-            <p><span className="local-dot" />{dataSource === "plaid" ? "Plaid Sandbox · API sob demanda" : "Histórico fictício · resposta local"}</p>
+            <h2>MatriX Assistente</h2>
+            <p><span className="local-dot" />{SOURCE_LABELS[dataSource]} · {SOURCE_DESCRIPTIONS[dataSource]}</p>
           </div>
         </div>
         <div className="assistant-controls">
           <label className="source-picker">
             <span>FONTE</span>
             <select
-              aria-label="Fonte dos dados do chat"
+              aria-label="Fonte dos dados do assistente"
               disabled={isLoading}
-              onChange={(event) => onDataSourceChange(event.target.value as "demo" | "plaid")}
+              onChange={(event) => onDataSourceChange(event.target.value as ChatDataSource)}
               value={dataSource}
             >
               <option value="demo">Histórico fictício</option>
               <option value="plaid">Plaid Sandbox (API)</option>
+              <option value="bank" disabled={!bankAssistantConfigured}>
+                API do banco (RAG){bankAssistantConfigured ? "" : " — não configurada"}
+              </option>
             </select>
           </label>
           <button className="button button-quiet" onClick={onNewConversation} type="button">
@@ -144,43 +159,36 @@ export default function AssistantPanel({
             </div>
           </article>
         ))}
-        {session.messages.length === 1 && session.messages[0].role === "assistant" && (
-          <div className="quick-prompts" aria-label="Perguntas sugeridas">
-            {suggestions.map((suggestion) => (
-              <button key={suggestion} className="prompt-chip" onClick={() => submit(suggestion)} type="button">
-                {suggestion}<span aria-hidden="true">↗</span>
-              </button>
-            ))}
-          </div>
-        )}
         {isLoading && (
           <div className="chat-message assistant loading-message" role="status">
             <div className="message-avatar">M</div>
             <div className="message-content"><p className="message-text">
               {dataSource === "plaid"
                 ? "AGUARDE — consultando a Plaid Sandbox e analisando o período solicitado…"
-                : "Analisando o histórico local fictício…"}
+                : dataSource === "bank"
+                  ? "AGUARDE — consultando a API do banco…"
+                  : "Analisando o histórico local fictício…"}
             </p></div>
           </div>
         )}
       </div>
 
-      <form className="composer" onSubmit={handleSubmit}>
-        <label className="sr-only" htmlFor="chat-draft">Escreva sua pergunta financeira</label>
-        <textarea
-          id="chat-draft"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder="Pergunte sobre suas contas, gastos ou saldos..."
-          rows={1}
-          maxLength={500}
-        />
-        <button className="send-button" type="submit" disabled={!draft.trim() || isLoading} aria-label="Enviar mensagem">
-          <span aria-hidden="true">↑</span>
-        </button>
-      </form>
-      <p className="composer-hint">Enter para enviar · Shift+Enter para pular linha</p>
+      <div className="suggestions-panel">
+        <p className="suggestions-label">PERGUNTAS RÁPIDAS</p>
+        <div className="quick-prompts" aria-label="Perguntas sugeridas">
+          {suggestions.map((suggestion) => (
+            <button
+              className="prompt-chip"
+              disabled={isLoading}
+              key={suggestion}
+              onClick={() => submit(suggestion)}
+              type="button"
+            >
+              {suggestion}<span aria-hidden="true">↗</span>
+            </button>
+          ))}
+        </div>
+      </div>
 
       <details className="mobile-history">
         <summary>Histórico de conversas ({sessions.length})</summary>

@@ -19,11 +19,11 @@ Aplicação educacional criada para a entrega do projeto **DIO**. O MatriX Bank 
 
 **[▶️ Abrir aplicação](https://marceloasl99.github.io/dio-app-exemplo/)** · **[📦 Repositório](https://github.com/marceloasl99/dio-app-exemplo)**
 
-O projeto é uma SPA React/TypeScript publicada no GitHub Pages. O painel financeiro usa dados sintéticos locais; no chat, escolha a fonte **Histórico fictício** ou **Plaid Sandbox (API)**. Quando o modo Plaid está configurado, cada pergunta é enviada ao backend para consultar apenas o período solicitado. A interface mostra **“AGUARDE — consultando...”** enquanto a chamada estiver em andamento.
+O projeto é uma SPA React/TypeScript publicada no GitHub Pages. O painel financeiro usa dados sintéticos locais; no assistente, escolha a fonte **Histórico fictício**, **Plaid Sandbox (API)** ou **API do banco (RAG)** e selecione uma das perguntas predefinidas. Não há texto livre nem IA generativa: cada resposta é calculada por regras determinísticas ou pela API escolhida.
 
 ### ✨ Principais recursos
 
-- 💬 **Chat financeiro em português** com histórico de conversas persistido no navegador
+- 💬 **Assistente por perguntas predefinidas** com histórico de conversas persistido no navegador — sem texto livre e sem IA generativa
 - 🏦 **Dashboard em abas** (Resumo, Contas, Extrato, Análise) com extrato filtrável por período, categoria, conta, moeda e status
 - 🎨 **Três temas visuais** (claro, oceano e noturno) com persistência no navegador
 - 📊 **Dados fictícios determinísticos**: 6 contas e 504 transações em 24 meses, regeneráveis por script
@@ -52,7 +52,7 @@ Esta entrega implementa a interface diretamente neste repositório, sem Lovable,
 | Informar período, moeda e tratamento de pendências | **Feito** | O chat informa o intervalo, não converte moedas e exclui pendências dos gastos confirmados. |
 | Explicar três padrões de gasto em linguagem simples, com evidência | **Feito** | O chat Plaid identifica os três maiores padrões de consumo por moeda, com total de saídas, participação, quantidade de registros e exemplos de estabelecimentos que sustentam cada padrão. |
 | Consultar qualquer extrato por período e conta | **Feito para o recorte pedido** | O extrato local tem filtros por período e conta. No chat Plaid é possível pedir o extrato de um período e de uma conta específica (por nome, tipo como corrente/poupança/cartão ou final do cartão); a resposta lista até 50 transações mais recentes do recorte, sempre dentro da sessão do próprio usuário. |
-| Responder livremente como uma IA generativa | **Não implementado** | “MatriX IA” usa regras determinísticas no cliente/backend; não há modelo de linguagem conectado. A resposta não deve ser confundida com análise de uma IA generativa. |
+| Responder livremente como uma IA generativa | **Removido por decisão de escopo** | O assistente usa apenas perguntas predefinidas com respostas determinísticas ou vindas de API. Não há modelo de linguagem nem texto livre no cliente. |
 | Operações de escrita, webhooks e escala de produção | **Fora do escopo atual** | Não há pagamentos, transferências, webhooks ou garantia de capacidade para um milhão de clientes; são explicitamente separados da demonstração educacional. |
 
 O fluxo de MCP de desenvolvimento e a integração do site são evidências distintas: o site não recebe o token criado pelo MCP. Para funcionar no GitHub Pages, ele cria/reutiliza um Item Sandbox próprio por sessão e chama a API pelo Supabase.
@@ -61,7 +61,7 @@ O fluxo de MCP de desenvolvimento e a integração do site são evidências dist
 
 - Preparar/selecionar dados Sandbox que demonstrem categorias relevantes. A Sandbox pode não ter registros para uma categoria perguntada; em uma consulta publicada, “transporte” não teve correspondências e a resposta correta foi zero, sem inventar gastos.
 - Se a avaliação exigir comprovação das etapas MCP na própria entrega, anexar evidências não sensíveis da consulta Pluggy e da criação/consulta Plaid feita no cliente MCP. O site não substitui nem hospeda esses servidores.
-- Conectar um LLM só se isso fizer parte de um requisito adicional; a regra atual prioriza totais verificáveis e não afirma que usa IA generativa.
+- A fonte **API do banco (RAG)** é intencionalmente um placeholder: exige uma API própria que não faz parte desta entrega. O contrato de integração está documentado na seção “Assistente: perguntas predefinidas e caminho para RAG”.
 
 O que já foi publicado e validado: GitHub Pages, Supabase Edge Function e migration de armazenamento protegido de Items. Os testes unitários, smoke test desktop/mobile e build passaram; também foi feita uma consulta ponta a ponta pelo chat publicado.
 
@@ -75,12 +75,43 @@ No topo do chat, selecione a fonte:
 
 | Fonte | De onde vêm os dados | Exemplos |
 |---|---|---|
-| Histórico fictício | JSON de demonstração empacotado com o frontend; respostas calculadas no navegador | “Compare março de 2025 com março de 2026”; “Mostre o histórico dos últimos 24 meses” |
-| Plaid Sandbox (API) | Item de teste associado à sessão no backend Supabase; consultado ao enviar cada pergunta | “Quanto gastei com transporte nos últimos 12 meses?”; “Ver minhas cinco últimas transações”; “Consultar meus saldos” |
+| Histórico fictício | JSON de demonstração empacotado com o frontend; respostas calculadas no navegador | “Mostrar minhas contas”; “Comparar os gastos por categoria em 2025 e 2026” |
+| Plaid Sandbox (API) | Item de teste associado à sessão no backend Supabase; consultado ao enviar cada pergunta | “Quanto gastei com transporte nos últimos 12 meses?”; “Mostrar o extrato da conta corrente”; “Três maiores padrões de gasto” |
+| API do banco (RAG) | API própria configurada via `VITE_BANK_ASSISTANT_URL`; desabilitada quando não configurada | Perguntas conceituais sobre produtos e segurança |
 
 O modo Plaid dá suporte a consultas de contas/saldos, últimas transações, extrato por período e conta, três maiores padrões de gasto com evidência, gastos com **transporte** ou **alimentação**, e resumo por categoria. “Últimos 12 meses”/“último ano” significa janela móvel de 365 dias; “ano passado” significa ano-calendário anterior; uma pergunta sem período usa os últimos 90 dias. O backend também aceita um ano explícito. A resposta inclui o intervalo consultado e não converte moedas.
 
 O chat Plaid devolve totais e tabelas resumidas, não envia todo o extrato ao navegador. A seção separada **Consultar Plaid Sandbox** pode mostrar até 100 transações recentes para inspeção manual. Erros da API são apresentados como erro; a aplicação não troca silenciosamente para os dados locais.
+
+## 🤖 Assistente: perguntas predefinidas e caminho para RAG
+
+O assistente **não é uma IA generativa** e não aceita texto livre: o usuário escolhe perguntas prontas e a interface mostra a resposta no histórico da conversa. Isso é deliberado — elimina alucinações, mantém as respostas auditáveis e compatível com os requisitos de um banco.
+
+### Fontes de resposta
+
+| Fonte | Implementação | Estado |
+|---|---|---|
+| Histórico fictício | `answerQuestion()` em `src/lib/finance/calculations.ts` — regras determinísticas sobre o JSON local | Ativo |
+| Plaid Sandbox | Edge Function `plaid-sandbox-data` — intents limitadas com agregação server-side | Ativo (requer Supabase + Plaid configurados) |
+| API do banco (RAG) | `askBankAssistant()` em `src/lib/supabase/client.ts` — POST `{ "question": string }` para `VITE_BANK_ASSISTANT_URL`, resposta `{ "text": string, "table"?: [...] }` | **Placeholder** — a opção fica desabilitada até a URL ser configurada; neste projeto a API não existe e nada é chamado |
+
+### Por que uma API própria em vez de LLM direto no navegador
+
+Para um banco, o caminho mais seguro e eficiente é expor **uma API proprietária** que encapsula o RAG, em vez de chamar um modelo genérico do cliente:
+
+- **Menos tokens, resposta rápida**: a API recebe só a pergunta predefinida, recupera o contexto necessário na base de conhecimento e devolve uma resposta curta já formatada — sem enviar o histórico inteiro da conversa ao modelo.
+- **Sem alucinação por contrato**: o RAG responde somente com base em documentos aprovados (políticas, FAQs, manuais de produto); guardrails na API rejeitam perguntas fora do escopo antes de qualquer geração.
+- **Contexto do banco**: system prompt e base vetorial contêm terminologia, produtos e políticas específicas da instituição, em português.
+- **Segurança**: credenciais do provedor de LLM, chaves de busca vetorial e rate limiting ficam no servidor — nunca no bundle do frontend. O navegador só conhece `VITE_BANK_ASSISTANT_URL`.
+- **Conformidade**: é possível registrar logs de auditoria, aplicar LGPD, bloquear temas sensíveis (salários de terceiros, dados de outras contas) e versionar as respostas aprovadas.
+
+### Como plugar a API própria
+
+1. Implemente um endpoint `POST` que receba `{ "question": "<pergunta predefinida>" }` e responda `{ "text": "...", "table": [{ "Coluna": "valor" }] }` (o campo `table` é opcional).
+2. No servidor, o pipeline sugerido é: **guardrails** (allowlist de perguntas, filtro de PII) → **recuperação** (busca no knowledge base) → **geração restrita** (modelo com saída limitada aos trechos recuperados) → **pós-validação** (resposta contém apenas dados citados).
+3. Configure `VITE_BANK_ASSISTANT_URL=https://sua-api.exemplo.com/assistente` no build do frontend. Sem a variável, a opção permanece desabilitada e o restante do app funciona normalmente.
+
+> Esta interface é propositalmente compatível com esse contrato: qualquer backend que implemente o mesmo JSON pode ser usado, seja um RAG próprio, um serviço gerenciado ou um mock em desenvolvimento.
 
 ## 🧪 Histórico local de demonstração
 
@@ -171,8 +202,9 @@ Se a função não tiver automaticamente disponível uma chave administrativa em
 ```text
 src/
   App.tsx                         Composição, modo de dados e histórico de chat
-  components/AssistantPanel.tsx   Chat, seletor de fonte e estado de espera
-  components/FinanceOverview.tsx  Resumo local, filtros, contas e extrato
+  components/AssistantPanel.tsx   Assistente por perguntas predefinidas e seletor de fonte
+  components/FinanceOverview.tsx  Dashboard em abas: resumo, contas, extrato e análise
+  components/MonthlyFlowPanel.tsx  Fluxo de caixa mensal em gráfico de linhas ou barras
   components/PlaidSandboxPanel.tsx Consulta manual do Sandbox
   data/financial-demo.json        Histórico sintético local
   lib/finance/                    Cálculos, formatação, tipos e testes
