@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import demoData from "./data/financial-demo.json";
+import AnalyticsDashboard from "./components/AnalyticsDashboard";
 import AssistantPanel, { type ChatDataSource, type ChatMessage, type ChatSession } from "./components/AssistantPanel";
 import FinanceOverview, { type DashboardTab } from "./components/FinanceOverview";
 import MonthlyFlowPanel from "./components/MonthlyFlowPanel";
@@ -217,6 +218,9 @@ export default function App() {
           <button className={activeSection === "dashboard" ? "nav-link active" : "nav-link"} onClick={() => navigateToDashboard("extrato")} type="button">
             <span className="nav-glyph">↕</span><span>Extrato</span>
           </button>
+          <button className={activeSection === "insights" ? "nav-link active" : "nav-link"} onClick={() => navigateTo("insights")} type="button">
+            <span className="nav-glyph">◔</span><span>Análises</span>
+          </button>
         </nav>
 
         <div className="history-section">
@@ -298,6 +302,7 @@ export default function App() {
           setFilters={setFilters}
           onOpenMonth={openMonthInStatement}
         />
+        <AnalyticsDashboard dataset={dataset} />
         <PlaidSandboxPanel />
 
         <footer className="app-footer">
