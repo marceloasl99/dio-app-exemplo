@@ -1,14 +1,34 @@
-# MatriX Bank | Open Finance e assistente financeiro
+# 💳 MatriX Bank | Open Finance e assistente financeiro
 
-Aplicação educacional criada para a entrega do projeto DIO. O MatriX Bank combina um histórico financeiro fictício de dois anos com um chat que pode responder usando esse conjunto local ou consultar, sob demanda, a **Plaid Sandbox** por meio de uma **Supabase Edge Function**.
+[![Demo](https://img.shields.io/badge/demo-GitHub%20Pages-22272e?logo=githubpages&logoColor=white)](https://marceloasl99.github.io/dio-app-exemplo/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Vite](https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=white)](https://vite.dev/)
+[![Supabase](https://img.shields.io/badge/Supabase-Edge%20Functions-3ECF8E?logo=supabase&logoColor=white)](https://supabase.com/)
+[![Plaid](https://img.shields.io/badge/Plaid-Sandbox-111111?logo=plaid&logoColor=white)](https://plaid.com/)
+[![Tests](https://img.shields.io/badge/tests-Vitest%20%2B%20Playwright-6E9F18)](package.json)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-> **Demonstração somente.** Não conecta contas bancárias reais, não movimenta dinheiro e não deve ser apresentada como um serviço financeiro de produção.
+Aplicação educacional criada para a entrega do projeto **DIO**. O MatriX Bank combina um histórico financeiro fictício de dois anos com um chat que pode responder usando esse conjunto local ou consultar, sob demanda, a **Plaid Sandbox** por meio de uma **Supabase Edge Function**.
+
+> ⚠️ **Demonstração somente.** Não conecta contas bancárias reais, não movimenta dinheiro e não deve ser apresentada como um serviço financeiro de produção.
+
+---
 
 ## 🚀 Demonstração
 
-**Aplicação:** https://marceloasl99.github.io/dio-app-exemplo/ · **Repositório:** https://github.com/marceloasl99/dio-app-exemplo
+**[▶️ Abrir aplicação](https://marceloasl99.github.io/dio-app-exemplo/)** · **[📦 Repositório](https://github.com/marceloasl99/dio-app-exemplo)**
 
 O projeto é uma SPA React/TypeScript publicada no GitHub Pages. O painel financeiro usa dados sintéticos locais; no chat, escolha a fonte **Histórico fictício** ou **Plaid Sandbox (API)**. Quando o modo Plaid está configurado, cada pergunta é enviada ao backend para consultar apenas o período solicitado. A interface mostra **“AGUARDE — consultando...”** enquanto a chamada estiver em andamento.
+
+### ✨ Principais recursos
+
+- 💬 **Chat financeiro em português** com histórico de conversas persistido no navegador
+- 🏦 **Painel de contas e saldos** com extrato filtrável por período, categoria, conta, moeda e status
+- 📊 **Dados fictícios determinísticos**: 6 contas e 504 transações em 24 meses, regeneráveis por script
+- 🔌 **Integração Plaid Sandbox sob demanda**: contas, saldos, extrato por conta/período, gastos por categoria e três padrões de gasto com evidência
+- 🔒 **Segurança por desenho**: credenciais Plaid e chaves administrativas somente na Edge Function; tokens fora do navegador
+- 🧪 **Qualidade**: testes unitários (Vitest), smoke test responsivo (Playwright) e build validado em CI
 
 ## 🎯 Objetivo e escopo da entrega
 
@@ -171,4 +191,16 @@ supabase/
 
 ## 📄 Tecnologias
 
-React · TypeScript · Vite · Supabase Auth/Edge Functions · Plaid Sandbox · GitHub Actions · GitHub Pages · Playwright · Vitest
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Vite](https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=white)](https://vite.dev/)
+[![Supabase](https://img.shields.io/badge/Supabase-Auth%20%2B%20Edge%20Functions-3ECF8E?logo=supabase&logoColor=white)](https://supabase.com/)
+[![Plaid](https://img.shields.io/badge/Plaid-Sandbox-111111?logo=plaid&logoColor=white)](https://plaid.com/)
+[![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-CI%20%2F%20Pages-2088FF?logo=githubactions&logoColor=white)](https://github.com/features/actions)
+[![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Hosting-22272e?logo=github&logoColor=white)](https://pages.github.com/)
+[![Playwright](https://img.shields.io/badge/Playwright-E2E-2EAD33?logo=playwright&logoColor=white)](https://playwright.dev/)
+[![Vitest](https://img.shields.io/badge/Vitest-Unit%20Tests-6E9F18?logo=vitest&logoColor=white)](https://vitest.dev/)
+
+## 📜 Licença
+
+Este projeto é distribuído sob a licença **MIT** — veja o arquivo [LICENSE](LICENSE) para detalhes.
