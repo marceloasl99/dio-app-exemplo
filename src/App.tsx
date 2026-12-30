@@ -4,15 +4,18 @@ import AnalyticsDashboard from "./components/AnalyticsDashboard";
 import AssistantPanel, { type ChatDataSource, type ChatMessage, type ChatSession } from "./components/AssistantPanel";
 import { clearChatSessions, loadChatSessions, saveChatSessions } from "./lib/chat/storage";
 import FinanceOverview, { type DashboardTab } from "./components/FinanceOverview";
+import HelpSection from "./components/HelpSection";
 import MonthlyFlowPanel from "./components/MonthlyFlowPanel";
 import MatrixLogo from "./components/MatrixLogo";
 import PlaidSandboxPanel from "./components/PlaidSandboxPanel";
+import ProfileSection from "./components/ProfileSection";
 import {
   answerQuestion,
   buildAccountSummaryForRag,
   DEFAULT_FILTERS,
   periodMonths
 } from "./lib/finance/calculations";
+import { formatDate } from "./lib/finance/formatting";
 import { askBankAssistant, askPlaidSandbox, bankAssistantConfigured } from "./lib/supabase/client";
 import type { Currency, FinanceDataset, FinanceFilters } from "./lib/finance/types";
 
@@ -36,7 +39,7 @@ function welcomeMessage(): ChatMessage {
     id: createId(),
     role: "assistant",
     createdAt: new Date().toISOString(),
-    text: "Olá! Sou o assistente MatriX. Escolha uma das perguntas rápidas abaixo — as respostas são calculadas a partir dos dados selecionados, sem IA generativa."
+    text: "Olá! Sou o MatriX Assistente. O que você quer entender sobre suas finanças? Digite sua pergunta abaixo ou escolha uma sugestão rápida — as respostas usam apenas os dados disponíveis da fonte selecionada."
   };
 }
 
@@ -239,11 +242,13 @@ export default function App() {
     return new Intl.DateTimeFormat("pt-BR", { month: "short", year: "numeric" })
       .format(new Date(year, month - 1, 1));
   };
-  const assistantPeriodLabel = !periodKeys
-    ? "todo o período"
-    : periodKeys.length === 1
-      ? shortPeriod(periodKeys[0])
-      : `${shortPeriod(periodKeys[0])} – ${shortPeriod(periodKeys[periodKeys.length - 1])}`;
+  const assistantPeriodLabel = filters.dateFrom || filters.dateTo
+    ? `${filters.dateFrom ? formatDate(filters.dateFrom) : formatDate(dataset.metadata.periodStart)} – ${filters.dateTo ? formatDate(filters.dateTo) : formatDate(dataset.metadata.periodEnd)}`
+    : !periodKeys
+      ? "todo o período"
+      : periodKeys.length === 1
+        ? shortPeriod(periodKeys[0])
+        : `${shortPeriod(periodKeys[0])} – ${shortPeriod(periodKeys[periodKeys.length - 1])}`;
 
   return (
     <div className="app-shell">
@@ -269,6 +274,12 @@ export default function App() {
           <button className={activeSection === "insights" ? "nav-link active" : "nav-link"} onClick={() => navigateTo("insights")} type="button">
             <span className="nav-glyph">◔</span><span>Análises</span>
           </button>
+          <button className={activeSection === "perfil" ? "nav-link active" : "nav-link"} onClick={() => navigateTo("perfil")} type="button">
+            <span className="nav-glyph">◎</span><span>Perfil</span>
+          </button>
+          <button className={activeSection === "ajuda" ? "nav-link active" : "nav-link"} onClick={() => navigateTo("ajuda")} type="button">
+            <span className="nav-glyph">?</span><span>Ajuda</span>
+          </button>
         </nav>
 
         <div className="history-section">
@@ -288,11 +299,11 @@ export default function App() {
           </div>
         </div>
 
-        <div className="profile-card">
-          <div className="profile-avatar">D</div>
-          <div><strong>Cliente DIO</strong><small>Perfil de demonstração</small></div>
-          <span className="profile-menu" aria-hidden="true">···</span>
-        </div>
+        <button className="profile-card profile-card-button" onClick={() => navigateTo("perfil")} type="button">
+          <div className="profile-avatar">M</div>
+          <div><strong>Cliente DIO</strong><small>Ver perfil fictício</small></div>
+          <span className="profile-menu" aria-hidden="true">›</span>
+        </button>
       </aside>
 
       <main className="main-area">
@@ -361,6 +372,15 @@ export default function App() {
           onSelectCategory={openCategoryInStatement}
         />
         <PlaidSandboxPanel />
+        <ProfileSection
+          dataset={dataset}
+          onOpenHelp={() => navigateTo("ajuda")}
+          onOpenStatement={() => navigateToDashboard("extrato")}
+          onThemeChange={setTheme}
+          sessionCount={sessions.length}
+          theme={theme}
+        />
+        <HelpSection />
 
         <footer className="app-footer">
           <span>MatriX Bank · Projeto educacional DIO</span>

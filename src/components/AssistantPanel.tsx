@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { bankAssistantConfigured } from "../lib/supabase/client";
 import type { AssistantReply, RagTrace } from "../lib/finance/types";
 import MatrixLogo from "./MatrixLogo";
@@ -217,6 +217,7 @@ export default function AssistantPanel({
 }: AssistantPanelProps) {
   const messageListRef = useRef<HTMLDivElement>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
   const suggestionGroups = dataSource === "plaid"
     ? plaidSuggestions
     : dataSource === "bank"
@@ -234,6 +235,24 @@ export default function AssistantPanel({
     const clean = text.trim();
     if (!clean || isLoading) return;
     onSendMessage(clean);
+  }
+
+  function handleComposerSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const clean = draft.trim();
+    if (!clean || isLoading) return;
+    onSendMessage(clean);
+    setDraft("");
+  }
+
+  function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      const clean = draft.trim();
+      if (!clean || isLoading) return;
+      onSendMessage(clean);
+      setDraft("");
+    }
   }
 
   async function copyAnswer(message: ChatMessage) {
@@ -303,6 +322,16 @@ export default function AssistantPanel({
             {message.role === "assistant" && <div className="message-avatar">M</div>}
             <div className="message-content">
               <p className="message-text">{message.text}</p>
+              {message.highlights && message.highlights.length > 0 && (
+                <div className="chat-highlights" aria-label="Destaques numéricos">
+                  {message.highlights.map((item) => (
+                    <div className={`chat-highlight ${item.tone ?? "neutral"}`} key={`${message.id}-${item.label}`}>
+                      <span>{item.label}</span>
+                      <strong>{item.value}</strong>
+                    </div>
+                  ))}
+                </div>
+              )}
               {message.table && message.table.length > 0 && (
                 <div className="message-table-wrap">
                   <table className="message-table">
@@ -397,6 +426,31 @@ export default function AssistantPanel({
           ))}
         </div>
       </div>
+
+      <form className="chat-composer" onSubmit={handleComposerSubmit}>
+        <textarea
+          aria-label="Digite sua pergunta financeira"
+          disabled={isLoading}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={handleComposerKeyDown}
+          placeholder={
+            dataSource === "plaid"
+              ? "Pergunte à Plaid Sandbox (ex.: Quanto gastei com alimentação?)"
+              : dataSource === "bank"
+                ? "Pergunte sobre Open Finance, cheque especial, golpes ou LGPD..."
+                : "Pergunte sobre contas, saldos, categorias ou extrato..."
+          }
+          rows={1}
+          value={draft}
+        />
+        <button
+          className="composer-send-btn"
+          disabled={!draft.trim() || isLoading}
+          type="submit"
+        >
+          Enviar
+        </button>
+      </form>
 
       <details className="mobile-history">
         <summary>Histórico de conversas ({sessions.length})</summary>

@@ -1,5 +1,6 @@
 import type {
   AssistantReply,
+  ChatHighlight,
   Currency,
   CurrencyTotals,
   FinanceDataset,
@@ -12,6 +13,8 @@ import { formatDate, formatMoney, monthName } from "./formatting";
 export const DEFAULT_FILTERS: FinanceFilters = {
   month: "all",
   period: "all",
+  dateFrom: "",
+  dateTo: "",
   category: "all",
   accountId: "all",
   currency: "all",
@@ -65,6 +68,8 @@ export function filterTransactions(
     const monthKey = transaction.date.slice(0, 7);
     const matchesMonth = filters.month === "all" || transaction.date.startsWith(filters.month);
     const matchesPeriod = !allowedMonths || allowedMonths.has(monthKey);
+    const matchesDateFrom = !filters.dateFrom || transaction.date >= filters.dateFrom;
+    const matchesDateTo = !filters.dateTo || transaction.date <= filters.dateTo;
     const matchesCategory = filters.category === "all" || transaction.category === filters.category;
     const matchesAccount = filters.accountId === "all" || transaction.accountId === filters.accountId;
     const matchesCurrency = filters.currency === "all" || transaction.currency === filters.currency;
@@ -72,7 +77,17 @@ export function filterTransactions(
       (filters.status === "pending" ? transaction.pending : !transaction.pending);
     const matchesSearch = !search ||
       `${transaction.description} ${transaction.category}`.toLocaleLowerCase("pt-BR").includes(search);
-    return matchesMonth && matchesPeriod && matchesCategory && matchesAccount && matchesCurrency && matchesStatus && matchesSearch;
+    return (
+      matchesMonth &&
+      matchesPeriod &&
+      matchesDateFrom &&
+      matchesDateTo &&
+      matchesCategory &&
+      matchesAccount &&
+      matchesCurrency &&
+      matchesStatus &&
+      matchesSearch
+    );
   });
 }
 
@@ -240,6 +255,49 @@ function hasMonthInQuestion(text: string, dataset: FinanceDataset): boolean {
   return monthFromQuestion(text, dataset) !== null;
 }
 
+function normalizeForMatch(value: string): string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+}
+
+const CATEGORY_MATCHERS: Array<{ category: string; keywords: string[] }> = [
+  { category: "Alimentação", keywords: ["alimenta", "comida", "mercado", "restaurante", "cafe", "padaria"] },
+  { category: "Moradia", keywords: ["moradia", "aluguel", "energia", "agua", "luz"] },
+  { category: "Transporte", keywords: ["transport", "uber", "onibus", "metro", "passagem"] },
+  { category: "Saúde", keywords: ["saude", "farmacia", "medico", "consulta", "remedio"] },
+  { category: "Compras", keywords: ["compra", "loja", "papelaria", "shopping"] },
+  { category: "Assinaturas", keywords: ["assinatura", "stream", "cloudnote", "mensalidade"] },
+  { category: "Serviços", keywords: ["servico", "internet", "celular", "recarga"] },
+  { category: "Lazer", keywords: ["lazer", "cinema", "entretenimento"] },
+  { category: "Renda", keywords: ["salario", "renda", "reembolso", "rendimento"] }
+];
+
+const ACCOUNT_MATCHERS: Array<{ accountId: string; keywords: string[] }> = [
+  { accountId: "checking-brl", keywords: ["conta corrente", "corrente"] },
+  { accountId: "savings-brl", keywords: ["poupanca", "reserva"] },
+  { accountId: "usd-checking", keywords: ["dolar", "usd"] },
+  { accountId: "eur-reserve", keywords: ["euro", "eur"] },
+  { accountId: "credit-brl", keywords: ["cartao", "credito", "fatura"] },
+  { accountId: "loan-brl", keywords: ["emprestimo", "financiamento"] }
+];
+
+function matchCategory(normalizedText: string): string | null {
+  for (const matcher of CATEGORY_MATCHERS) {
+    if (matcher.keywords.some((keyword) => normalizedText.includes(keyword))) {
+      return matcher.category;
+    }
+  }
+  return null;
+}
+
+function matchAccount(normalizedText: string, dataset: FinanceDataset) {
+  for (const matcher of ACCOUNT_MATCHERS) {
+    if (matcher.keywords.some((keyword) => normalizedText.includes(keyword))) {
+      return dataset.accounts.find((account) => account.id === matcher.accountId) ?? null;
+    }
+  }
+  return null;
+}
+
 function periodForQuestion(
   filters: FinanceFilters,
   dataset: FinanceDataset,
@@ -255,6 +313,11 @@ function periodForQuestion(
   if (requestedYear && !hasMonth && !asksFullHistory) {
     const start = `${requestedYear}-01-01`;
     const end = `${requestedYear}-12-31`;
+    return { start, end, label: rangeLabel(start, end) };
+  }
+  if (filters.dateFrom || filters.dateTo) {
+    const start = filters.dateFrom || dataset.metadata.periodStart;
+    const end = filters.dateTo || dataset.metadata.periodEnd;
     return { start, end, label: rangeLabel(start, end) };
   }
   const periodSet = periodMonths(filters.period, dataset);
@@ -278,6 +341,7 @@ export function answerQuestion(
   filters: FinanceFilters
 ): AssistantReply {
   const text = question.toLocaleLowerCase("pt-BR");
+  const normalized = normalizeForMatch(question);
   const asksLast12Months = text.includes("12 meses") || text.includes("doze meses") || text.includes("último ano") || text.includes("ultimo ano");
   const asksFullHistory = text.includes("24 meses") || text.includes("2 anos") || text.includes("dois anos") || text.includes("todo o período") || text.includes("histórico completo");
   const asksYear = text.includes("ano") || text.includes("anual") || asksFullHistory;
@@ -286,19 +350,36 @@ export function answerQuestion(
   const selectedMonth = asksLast12Months || asksFullHistory || asksYear
     ? "all"
     : questionMonth ?? (asksCurrentMonth ? dataset.metadata.periodEnd.slice(0, 7) : filters.month);
-  const activeFilters = { ...filters, month: selectedMonth };
+  const matchedAccount = matchAccount(normalized, dataset);
+  const matchedCategory = matchCategory(normalized);
+  const activeFilters: FinanceFilters = {
+    ...filters,
+    month: selectedMonth,
+    ...(asksLast12Months || asksFullHistory || asksYear ? { dateFrom: "", dateTo: "" } : {})
+  };
   const hasMonth = hasMonthInQuestion(text, dataset);
   const requestedYear = text.match(/\b20\d{2}\b/)?.[0] ?? null;
   const requestedPeriod = periodForQuestion(activeFilters, dataset, asksLast12Months, asksFullHistory, requestedYear, hasMonth);
-  const rows = dateRange(
+  const baseRows = dateRange(
     requestedPeriod.start,
     requestedPeriod.end,
     filterTransactions(dataset, activeFilters)
   );
+  const wantsAccountScopedStatement =
+    Boolean(matchedAccount) &&
+    (normalized.includes("extrato") || normalized.includes("transac") || normalized.includes("gast") || normalized.includes("ultima") || normalized.includes("movimenta"));
+  const rows = wantsAccountScopedStatement && matchedAccount
+    ? baseRows.filter((transaction) => transaction.accountId === matchedAccount.id)
+    : baseRows;
+  const accountNote = wantsAccountScopedStatement && matchedAccount ? ` na conta ${matchedAccount.name}` : "";
   const counts = recordNote(rows);
   const period = requestedPeriod.label;
 
-  if (text.includes("conta") || text.includes("mostrar minhas contas") || text.includes("saldo")) {
+  if (
+    (normalized.includes("conta") || normalized.includes("mostrar minhas contas") || normalized.includes("saldo")) &&
+    !wantsAccountScopedStatement &&
+    !matchedCategory
+  ) {
     const assets = dataset.accounts.filter((account) => account.classification === "asset");
     const liabilities = dataset.accounts.filter((account) => account.classification === "liability");
     const table = [...assets, ...liabilities].map((account) => ({
@@ -315,8 +396,24 @@ export function answerQuestion(
         ? "Não informado"
         : formatMoney(account.availableCreditCents, account.currency)
     }));
+    const brlAvailable = assets
+      .filter((account) => account.currency === "BRL" && account.availableBalanceCents !== null)
+      .reduce((sum, account) => sum + (account.availableBalanceCents ?? 0), 0);
+    const usdAccount = assets.find((account) => account.currency === "USD");
+    const brlDebt = liabilities
+      .filter((account) => account.currency === "BRL")
+      .reduce((sum, account) => sum + account.balanceCents, 0);
+    const highlights: ChatHighlight[] = [
+      { label: "Disponível BRL", value: formatMoney(brlAvailable, "BRL"), tone: "income" },
+      ...(usdAccount && usdAccount.availableBalanceCents !== null
+        ? [{ label: "Disponível USD", value: formatMoney(usdAccount.availableBalanceCents, "USD"), tone: "income" as const }]
+        : []),
+      { label: "Dívidas BRL", value: formatMoney(brlDebt, "BRL"), tone: "expense" },
+      { label: "Contas ativas", value: String(dataset.accounts.length), tone: "neutral" }
+    ];
     return {
-      text: `Posição das contas em ${dateLabel(dataset.metadata.periodEnd)}. Foram consultadas ${dataset.accounts.length} contas fictícias; os saldos são mostrados por moeda e não foram convertidos.`,
+      text: `Posição das contas em ${dateLabel(dataset.metadata.periodEnd)}. Foram consultadas ${dataset.accounts.length} contas fictícias; saldos permanecem separados por moeda (sem conversão) e dívidas/limites não são somados como dinheiro disponível.`,
+      highlights,
       table
     };
   }
@@ -324,21 +421,25 @@ export function answerQuestion(
   if (text.includes("pendente")) {
     const pending = rows.filter((transaction) => transaction.pending);
     return {
-      text: `No período ${period}, encontrei ${pending.length} transações pendentes em ${rows.length} registros. Elas aparecem separadas e não entram nos totais confirmados.`,
+      text: `No período ${period}${accountNote}, encontrei ${pending.length} transações pendentes em ${rows.length} registros. Elas aparecem separadas e não entram nos totais confirmados.`,
+      highlights: [
+        { label: "Pendentes", value: String(pending.length), tone: "expense" },
+        { label: "Registros analisados", value: String(rows.length), tone: "neutral" }
+      ],
       table: tableFor(pending, dataset)
     };
   }
 
   if (text.includes("últimas") || text.includes("ultimas") || text.includes("transações") || text.includes("transacoes") || text.includes("extrato")) {
-    const recent = latestTransactions(rows, 5);
+    const recent = latestTransactions(rows, matchedAccount ? 10 : 5);
     return {
-      text: `As movimentações mais recentes no período ${period}: ${counts}.`,
+      text: `As movimentações mais recentes no período ${period}${accountNote}: ${counts}.`,
       table: tableFor(recent, dataset)
     };
   }
 
   if (text.includes("compare") || text.includes("compar")) {
-    const comparisonFilters = { ...filters, month: "all" };
+    const comparisonFilters = { ...filters, month: "all", dateFrom: "", dateTo: "" };
     const comparisonRows = filterTransactions(dataset, comparisonFilters);
     const currencies = filters.currency === "all" ? CURRENCIES : [filters.currency as Currency];
     const askedMonths = monthsFromQuestion(text, dataset);
@@ -373,7 +474,7 @@ export function answerQuestion(
     );
     if (!confirmedExpenses.length) {
       return {
-        text: `Não encontrei gastos confirmados de consumo no período ${period} para identificar padrões. Foram verificados ${rows.length} registros; transferências internas, pagamentos de dívida e pendências ficam fora dessa análise.`
+        text: `Não encontrei gastos confirmados de consumo no período ${period}${accountNote} para identificar padrões. Foram verificados ${rows.length} registros; transferências internas, pagamentos de dívida e pendências ficam fora dessa análise.`
       };
     }
 
@@ -420,16 +521,20 @@ export function answerQuestion(
     }
 
     const primaryCurrency = patternRows[0]?.currency ?? "BRL";
-    const headline = patternRows
-      .filter((item) => item.currency === primaryCurrency)
-      .slice(0, 3)
+    const topPrimary = patternRows.filter((item) => item.currency === primaryCurrency).slice(0, 3);
+    const headline = topPrimary
       .map((item) =>
         `${item.position}º ${item.category} (${formatMoney(item.amountCents, item.currency)}, ${item.sharePct}% do consumo em ${item.currency}, ${item.count} registro(s); ex.: ${item.merchants.slice(0, 2).join(", ")})`
       )
       .join("; ");
 
     return {
-      text: `Três maiores padrões de gasto confirmados no período ${period}; ${counts}. Transferências internas e pagamentos de dívida foram excluídos, e as moedas não são convertidas. Destaque em ${primaryCurrency}: ${headline}.`,
+      text: `Três maiores padrões de gasto confirmados no período ${period}${accountNote}; ${counts}. Transferências internas e pagamentos de dívida foram excluídos, e as moedas não são convertidas. Destaque em ${primaryCurrency}: ${headline}.`,
+      highlights: topPrimary.map((item) => ({
+        label: `${item.position}º ${item.category} (${item.currency})`,
+        value: `${formatMoney(item.amountCents, item.currency)} · ${item.sharePct}%`,
+        tone: "expense" as const
+      })),
       table: patternRows.map((item) => ({
         Posição: `${item.position}º`,
         Categoria: item.category,
@@ -442,18 +547,55 @@ export function answerQuestion(
     };
   }
 
-  if (text.includes("categoria") || text.includes("alimentação") || text.includes("alimentacao") || text.includes("gastei")) {
-    const requestedCategory = text.includes("aliment") ? "Alimentação" : null;
+  if (text.includes("categoria") || matchedCategory || text.includes("gastei") || text.includes("despesa")) {
+    const requestedCategory = matchedCategory;
+    if (requestedCategory === "Renda") {
+      const incomeRows = rows.filter((transaction) => !transaction.pending && transaction.category === "Renda" && transaction.amountCents < 0);
+      if (!incomeRows.length) {
+        return { text: `Não encontrei entradas confirmadas em Renda no período ${period}${accountNote}.` };
+      }
+      const byCurrency = CURRENCIES
+        .map((currency) => {
+          const matching = incomeRows.filter((transaction) => transaction.currency === currency);
+          return {
+            currency,
+            amountCents: matching.reduce((sum, transaction) => sum + Math.abs(transaction.amountCents), 0),
+            count: matching.length
+          };
+        })
+        .filter((entry) => entry.count > 0);
+      return {
+        text: `Entradas confirmadas na categoria Renda no período ${period}${accountNote}; ${counts}.`,
+        highlights: byCurrency.map((entry) => ({
+          label: `Renda (${entry.currency})`,
+          value: formatMoney(entry.amountCents, entry.currency),
+          tone: "income" as const
+        })),
+        table: byCurrency.map((entry) => ({
+          Categoria: "Renda",
+          Moeda: entry.currency,
+          Total: formatMoney(entry.amountCents, entry.currency),
+          Registros: String(entry.count)
+        }))
+      };
+    }
+
     const categories = summarizeTransactions(rows).flatMap((total) =>
       topCategories(rows, total.currency).filter((entry) =>
         !requestedCategory || entry.category === requestedCategory
       ).map((entry) => ({ ...entry, currency: total.currency }))
     );
     if (!categories.length) {
-      return { text: `Não encontrei saídas confirmadas para essa categoria no período ${period}. Foram verificados ${rows.length} registros, incluindo pendentes que não entram no total.` };
+      return { text: `Não encontrei saídas confirmadas${requestedCategory ? ` em ${requestedCategory}` : ""} no período ${period}${accountNote}. Foram verificados ${rows.length} registros, incluindo pendentes que não entram no total.` };
     }
+    const highlights: ChatHighlight[] = categories.slice(0, 3).map((entry) => ({
+      label: `${entry.category} (${entry.currency})`,
+      value: formatMoney(entry.amountCents, entry.currency),
+      tone: "expense"
+    }));
     return {
-      text: `${requestedCategory ? `Gastos em ${requestedCategory}` : "Categorias com maiores gastos"} no período ${period}; ${counts}. Transferências e pagamentos de dívidas não são classificados como consumo. Os valores permanecem separados por moeda.`,
+      text: `${requestedCategory ? `Gastos em ${requestedCategory}` : "Categorias com maiores gastos"} no período ${period}${accountNote}; ${counts}. Transferências e pagamentos de dívidas não são classificados como consumo. Os valores permanecem separados por moeda.`,
+      highlights,
       table: categories.slice(0, requestedCategory ? 3 : 6).map((entry) => ({
         Categoria: entry.category,
         Moeda: entry.currency,
@@ -463,11 +605,18 @@ export function answerQuestion(
     };
   }
 
-  if (text.includes("entrada") || text.includes("saída") || text.includes("saida") || text.includes("movimenta")) {
+  if (text.includes("entrada") || text.includes("saída") || text.includes("saida") || text.includes("movimenta") || text.includes("resum")) {
     const totals = summarizeTransactions(rows);
-    if (!totals.length) return { text: `Não há movimentações nesse recorte (${period}). Ajuste os filtros e tente novamente.` };
+    if (!totals.length) return { text: `Não há movimentações nesse recorte (${period}${accountNote}). Ajuste os filtros e tente novamente.` };
+    const primary = totals[0];
+    const highlights: ChatHighlight[] = [
+      { label: `Entradas (${primary.currency})`, value: `+${formatMoney(primary.inflowsCents, primary.currency)}`, tone: "income" },
+      { label: `Saídas (${primary.currency})`, value: `−${formatMoney(primary.outflowsCents, primary.currency)}`, tone: "expense" },
+      { label: `Consumo (${primary.currency})`, value: formatMoney(primary.expenseCents, primary.currency), tone: "neutral" }
+    ];
     return {
-      text: `Entradas e saídas confirmadas no período ${period}; ${counts}. Pendências não foram somadas aos confirmados.`,
+      text: `Entradas e saídas confirmadas no período ${period}${accountNote}; ${counts}. Pendências não foram somadas aos confirmados e moedas permanecem separadas.`,
+      highlights,
       table: totals.map((total) => ({
         Moeda: total.currency,
         Entradas: formatMoney(total.inflowsCents, total.currency),
@@ -486,7 +635,7 @@ export function answerQuestion(
       : filters.currency as Currency;
     const monthly = transactionsByMonth(rows, currency);
     return {
-      text: `Visão mensal de ${currency} no período ${period}; ${rows.filter((transaction) => transaction.currency === currency && !transaction.pending).length} registros confirmados analisados. Pendências ficam fora dos totais.`,
+      text: `Visão mensal de ${currency} no período ${period}${accountNote}; ${rows.filter((transaction) => transaction.currency === currency && !transaction.pending).length} registros confirmados analisados. Pendências ficam fora dos totais.`,
       table: monthly.map((month) => ({
         Mês: monthName(month.month),
         Entradas: formatMoney(month.inflowsCents, currency),
@@ -497,7 +646,7 @@ export function answerQuestion(
   }
 
   return {
-    text: `Posso ajudar com contas, saldos, extrato, categorias, entradas e saídas, transações pendentes ou visão mensal. Os dados são locais e fictícios. Tente uma das sugestões ou refine o filtro do extrato.`
+    text: `Não consegui responder "${question.trim()}" com os dados locais disponíveis. Sem inventar números, posso ajudar com: contas e saldos, últimas transações, extrato de uma conta (corrente, poupança, cartão, dólar, euro), gastos por categoria (ex.: Moradia, Alimentação, Transporte, Saúde, Compras, Lazer, Assinaturas), três maiores padrões de gasto, transações pendentes ou visão mensal. Use uma das sugestões abaixo.`
   };
 }
 
@@ -508,11 +657,13 @@ export function buildAccountSummaryForRag(
   const rows = filterTransactions(dataset, filters);
   const periodSet = periodMonths(filters.period, dataset);
   const periodKeys = periodSet ? [...periodSet] : null;
-  const periodLabel = !periodKeys
-    ? selectedPeriod(filters, dataset)
-    : periodKeys.length === 1
-      ? monthName(periodKeys[0])
-      : `${dateLabel(`${periodKeys[0]}-01`)} a ${dateLabel(`${periodKeys[periodKeys.length - 1]}-${new Date(Number(periodKeys[periodKeys.length - 1].slice(0, 4)), Number(periodKeys[periodKeys.length - 1].slice(5, 7)), 0).getDate()}`)}`;
+  const periodLabel = filters.dateFrom || filters.dateTo
+    ? rangeLabel(filters.dateFrom || dataset.metadata.periodStart, filters.dateTo || dataset.metadata.periodEnd)
+    : !periodKeys
+      ? selectedPeriod(filters, dataset)
+      : periodKeys.length === 1
+        ? monthName(periodKeys[0])
+        : `${dateLabel(`${periodKeys[0]}-01`)} a ${dateLabel(`${periodKeys[periodKeys.length - 1]}-${new Date(Number(periodKeys[periodKeys.length - 1].slice(0, 4)), Number(periodKeys[periodKeys.length - 1].slice(5, 7)), 0).getDate()}`)}`;
 
   const summaries = summarizeTransactions(rows);
   return {

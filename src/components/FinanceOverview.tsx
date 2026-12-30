@@ -1,10 +1,17 @@
-import type { Dispatch, SetStateAction } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import {
+  DEFAULT_FILTERS,
   filterTransactions,
   periodMonths,
   summarizeTransactions,
   topCategories
 } from "../lib/finance/calculations";
+import {
+  buildExportFilename,
+  downloadTextFile,
+  statementToCsv,
+  statementToJson
+} from "../lib/finance/exportStatement";
 import { formatDate, formatMoney, monthName } from "../lib/finance/formatting";
 import type { Currency, DashboardPeriod, FinanceDataset, FinanceFilters } from "../lib/finance/types";
 
@@ -63,6 +70,7 @@ function currencySymbol(currency: string): string {
 }
 
 export default function FinanceOverview({ dataset, filters, setFilters, tab, onTabChange }: FinanceOverviewProps) {
+  const [exportFeedback, setExportFeedback] = useState("");
   const visible = filterTransactions(dataset, filters);
   const totals = summarizeTransactions(visible);
   const balances = CURRENCIES.map((currency) => {
@@ -103,18 +111,24 @@ export default function FinanceOverview({ dataset, filters, setFilters, tab, onT
 
   const allowedPeriodMonths = periodMonths(filters.period, dataset);
   const periodKeys = allowedPeriodMonths ? [...allowedPeriodMonths] : null;
-  const periodLabel = !periodKeys
-    ? `${monthPeriodLabel(dataset.metadata.periodStart)} — ${monthPeriodLabel(dataset.metadata.periodEnd)}`
-    : periodKeys.length === 1
-      ? monthPeriodLabel(periodKeys[0])
-      : `${monthPeriodLabel(periodKeys[0])} — ${monthPeriodLabel(periodKeys[periodKeys.length - 1])}`;
+  const periodLabel = filters.dateFrom || filters.dateTo
+    ? `${filters.dateFrom ? formatDate(filters.dateFrom) : formatDate(dataset.metadata.periodStart)} — ${filters.dateTo ? formatDate(filters.dateTo) : formatDate(dataset.metadata.periodEnd)}`
+    : !periodKeys
+      ? `${monthPeriodLabel(dataset.metadata.periodStart)} — ${monthPeriodLabel(dataset.metadata.periodEnd)}`
+      : periodKeys.length === 1
+        ? monthPeriodLabel(periodKeys[0])
+        : `${monthPeriodLabel(periodKeys[0])} — ${monthPeriodLabel(periodKeys[periodKeys.length - 1])}`;
 
   function changePeriod(value: string) {
-    setFilters((current) => ({ ...current, period: value as DashboardPeriod, month: "all" }));
+    setFilters((current) => ({ ...current, period: value as DashboardPeriod, month: "all", dateFrom: "", dateTo: "" }));
   }
 
   function changeMonth(value: string) {
-    setFilters((current) => ({ ...current, month: value, period: "all" }));
+    setFilters((current) => ({ ...current, month: value, period: "all", dateFrom: "", dateTo: "" }));
+  }
+
+  function changeDateBound(bound: "dateFrom" | "dateTo", value: string) {
+    setFilters((current) => ({ ...current, [bound]: value, period: "all", month: "all" }));
   }
 
   function changeFilter(key: keyof FinanceFilters, value: string) {
@@ -132,15 +146,19 @@ export default function FinanceOverview({ dataset, filters, setFilters, tab, onT
   }
 
   function resetFilters() {
-    setFilters({
-      month: "all",
-      period: "all",
-      category: "all",
-      accountId: "all",
-      currency: "all",
-      status: "all",
-      search: ""
-    });
+    setFilters(DEFAULT_FILTERS);
+  }
+
+  function handleExport(format: "csv" | "json") {
+    if (!visible.length) return;
+    const filename = buildExportFilename(filters, format);
+    if (format === "csv") {
+      downloadTextFile(statementToCsv(visible, dataset, filters), filename, "text/csv;charset=utf-8");
+    } else {
+      downloadTextFile(statementToJson(visible, dataset, filters), filename, "application/json;charset=utf-8");
+    }
+    setExportFeedback(`${format.toUpperCase()} exportado (${visible.length} registro${visible.length === 1 ? "" : "s"})`);
+    window.setTimeout(() => setExportFeedback(""), 3200);
   }
 
   const activeFilterChips: Array<{ key: string; label: string; onRemove: () => void }> = [];
@@ -157,6 +175,20 @@ export default function FinanceOverview({ dataset, filters, setFilters, tab, onT
       key: "month",
       label: `Mês: ${monthName(filters.month)}`,
       onRemove: () => changeMonth("all")
+    });
+  }
+  if (filters.dateFrom) {
+    activeFilterChips.push({
+      key: "dateFrom",
+      label: `De: ${formatDate(filters.dateFrom)}`,
+      onRemove: () => changeDateBound("dateFrom", "")
+    });
+  }
+  if (filters.dateTo) {
+    activeFilterChips.push({
+      key: "dateTo",
+      label: `Até: ${formatDate(filters.dateTo)}`,
+      onRemove: () => changeDateBound("dateTo", "")
     });
   }
   if (filters.category !== "all") {
@@ -397,11 +429,65 @@ export default function FinanceOverview({ dataset, filters, setFilters, tab, onT
               <button className="text-button" onClick={resetFilters} type="button">Limpar filtros</button>
             </div>
 
+            <div className="export-bar" role="region" aria-label="Exportar extrato">
+              <div className="export-bar-info">
+                <strong>Exportar período selecionado</strong>
+                <small>{visible.length} registro(s) · {periodLabel} · dados fictícios</small>
+              </div>
+              <div className="export-bar-actions">
+                <button
+                  className="export-btn"
+                  disabled={!visible.length}
+                  onClick={() => handleExport("csv")}
+                  type="button"
+                >
+                  ↓ Exportar CSV
+                </button>
+                <button
+                  className="export-btn export-btn-secondary"
+                  disabled={!visible.length}
+                  onClick={() => handleExport("json")}
+                  type="button"
+                >
+                  ↓ Exportar JSON
+                </button>
+              </div>
+              {exportFeedback && <span className="export-feedback" role="status">{exportFeedback}</span>}
+            </div>
+
             <div className="filter-toolbar">
+              <label>
+                <span>Período rápido</span>
+                <select aria-label="Período rápido do extrato" value={filters.period} onChange={(event) => changePeriod(event.target.value)}>
+                  {PERIOD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                </select>
+              </label>
+              <label>
+                <span>De</span>
+                <input
+                  aria-label="Data inicial"
+                  max={filters.dateTo || dataset.metadata.periodEnd}
+                  min={dataset.metadata.periodStart}
+                  onChange={(event) => changeDateBound("dateFrom", event.target.value)}
+                  type="date"
+                  value={filters.dateFrom}
+                />
+              </label>
+              <label>
+                <span>Até</span>
+                <input
+                  aria-label="Data final"
+                  max={dataset.metadata.periodEnd}
+                  min={filters.dateFrom || dataset.metadata.periodStart}
+                  onChange={(event) => changeDateBound("dateTo", event.target.value)}
+                  type="date"
+                  value={filters.dateTo}
+                />
+              </label>
               <label>
                 <span>Mês</span>
                 <select aria-label="Filtrar por mês" value={filters.month} onChange={(event) => changeMonth(event.target.value)}>
-                  <option value="all">Todo o período (24 meses)</option>
+                  <option value="all">Todos os meses</option>
                   {monthOptions.map((month) => <option key={month.key} value={month.key}>{month.label}</option>)}
                 </select>
               </label>

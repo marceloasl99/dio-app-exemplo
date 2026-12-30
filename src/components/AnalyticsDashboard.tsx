@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   summarizeTransactions,
   topCategories,
@@ -12,10 +12,10 @@ const PALETTE = [
   "#0e6b52", "#2563eb", "#d97706", "#7c3aed", "#0891b2",
   "#dc2626", "#db2777", "#65a30d", "#ea580c", "#4f46e5"
 ];
-const LINE_W = 780;
-const LINE_H = 228;
-const LINE_PAD_LEFT = 62;
-const LINE_PAD_RIGHT = 12;
+const DEFAULT_LINE_W = 1040;
+const LINE_H = 240;
+const LINE_PAD_LEFT = 64;
+const LINE_PAD_RIGHT = 16;
 const LINE_PAD_TOP = 16;
 const LINE_PAD_BOTTOM = 32;
 const CURRENCY_FLAGS: Record<Currency, string> = { BRL: "🇧🇷", USD: "🇺🇸", EUR: "🇪🇺" };
@@ -123,6 +123,27 @@ export default function AnalyticsDashboard({
   const [hoverMonth, setHoverMonth] = useState<number | null>(null);
   const [hoverSlice, setHoverSlice] = useState<number | null>(null);
   const [openYear, setOpenYear] = useState<string | null>(null);
+  const lineStageRef = useRef<HTMLDivElement>(null);
+  const [lineWidth, setLineWidth] = useState(DEFAULT_LINE_W);
+
+  useEffect(() => {
+    const element = lineStageRef.current;
+    if (!element) return;
+    const measure = () => {
+      const next = Math.round(element.getBoundingClientRect().width);
+      if (next > 0) setLineWidth(next);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const width = Math.round(entries[0]?.contentRect.width ?? 0);
+      if (width > 0) setLineWidth(width);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const svgWidth = Math.max(320, lineWidth);
 
   const confirmed = useMemo(
     () => dataset.transactions.filter((transaction) => !transaction.pending),
@@ -282,8 +303,8 @@ export default function AnalyticsDashboard({
   );
 
   const plotLeft = LINE_PAD_LEFT;
-  const plotRight = LINE_W - LINE_PAD_RIGHT;
-  const plotWidth = plotRight - plotLeft;
+  const plotRight = svgWidth - LINE_PAD_RIGHT;
+  const plotWidth = Math.max(120, plotRight - plotLeft);
   const plotTop = LINE_PAD_TOP;
   const plotBottom = LINE_H - LINE_PAD_BOTTOM;
   const slotWidth = monthly.length ? plotWidth / monthly.length : plotWidth;
@@ -311,7 +332,7 @@ export default function AnalyticsDashboard({
     ? ((hovered.outflowsCents - prevHovered.outflowsCents) / prevHovered.outflowsCents) * 100
     : null;
   const hoveredLeftPct = hoverMonth !== null && inflowPoints[hoverMonth]
-    ? Math.min(Math.max((inflowPoints[hoverMonth].x / LINE_W) * 100, 15), 85)
+    ? Math.min(Math.max((inflowPoints[hoverMonth].x / svgWidth) * 100, 15), 85)
     : 50;
 
   // Donut honesto: fatias proporcionais à quantidade de lançamentos de consumo (sem somar moedas diferentes!)
@@ -640,13 +661,14 @@ export default function AnalyticsDashboard({
             <h3>Evolução de entradas e saídas</h3>
             <span>24 meses · {currency} · valores confirmados</span>
           </header>
-          <div className="insight-linechart-wrap" onMouseLeave={() => setHoverMonth(null)}>
+          <div className="insight-linechart-wrap" onMouseLeave={() => setHoverMonth(null)} ref={lineStageRef}>
             <svg
               aria-label={`Evolução mensal de entradas e saídas em ${currency}`}
               className="insight-linechart"
-              preserveAspectRatio="xMidYMid meet"
+              height={LINE_H}
               role="img"
-              viewBox={`0 0 ${LINE_W} ${LINE_H}`}
+              viewBox={`0 0 ${svgWidth} ${LINE_H}`}
+              width="100%"
             >
               <defs>
                 <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">

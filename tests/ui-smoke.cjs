@@ -61,9 +61,38 @@ async function assertText(locator, text, message) {
     }
     const suggestionGroups = await page.locator(".suggestion-group").count();
     if (suggestionGroups < 2) throw new Error("Suggestions should be grouped by category");
+    const quickPromptsScrolls = await page.locator(".quick-prompts").evaluate((el) => el.scrollHeight > el.clientHeight + 1);
+    if (quickPromptsScrolls) {
+      throw new Error("Quick prompts section should not have internal vertical scroll");
+    }
     if (await page.locator(".flow-linechart").count() !== 1) {
       throw new Error("Expected the line chart to render by default");
     }
+    const flowSizes = await page.evaluate(() => {
+      const stage = document.querySelector(".flow-chart-stage")?.getBoundingClientRect();
+      const svg = document.querySelector(".flow-linechart")?.getBoundingClientRect();
+      return { stageW: stage?.width ?? 0, svgW: svg?.width ?? 0 };
+    });
+    if (flowSizes.svgW < flowSizes.stageW * 0.95) {
+      throw new Error(`Monthly cash-flow chart should span full width (${flowSizes.svgW}px vs ${flowSizes.stageW}px)`);
+    }
+    await assertText(page.locator(".profile-section"), "Marina Costa Oliveira", "Simulated profile section did not render");
+    await assertText(page.locator(".profile-section"), "Perfil simulado", "Simulated profile badge missing");
+    await assertText(page.locator(".help-section"), "Como funciona o MatriX Bank", "Help section did not render");
+
+    const composer = page.getByLabel("Digite sua pergunta financeira");
+    const sendButton = page.getByRole("button", { name: "Enviar" });
+    if (!(await sendButton.isDisabled())) {
+      throw new Error("Send button should be disabled when input is empty");
+    }
+    await composer.fill("Quanto gastei com moradia?");
+    await composer.press("Shift+Enter");
+    if ((await composer.inputValue()).includes("\n") === false) {
+      throw new Error("Shift+Enter should insert a newline without sending");
+    }
+    await composer.press("Enter");
+    await page.getByText("Gastos em Moradia", { exact: false }).waitFor({ state: "visible", timeout: 5000 });
+    await assertText(page.locator(".chat-highlights").last(), "Moradia", "Chat response should render KPI highlights");
     await page.locator(".flow-hit-band").first().hover();
     await assertText(page.locator(".flow-panel .chart-floating-tip"), "Saldo líquido", "Monthly flow hover tooltip did not show detailed metrics");
     await page.locator(".chart-type-btn", { hasText: "Barras" }).click();
@@ -86,6 +115,15 @@ async function assertText(locator, text, message) {
     await page.getByRole("tab", { name: "Extrato" }).click();
     await assertText(page.locator(".transaction-list"), "Mercado do Bairro", "Local transaction data did not render");
     await assertText(page.locator(".activity-title"), "504 movimentações", "Expected the full two-year dataset");
+    await assertText(page.locator(".export-bar"), "Exportar CSV", "CSV export button missing");
+    await assertText(page.locator(".export-bar"), "Exportar JSON", "JSON export button missing");
+    await page.getByLabel("Data inicial").fill("2026-01-01");
+    await page.getByLabel("Data final").fill("2026-01-31");
+    await assertText(page.locator(".activity-title"), "21 de 504", "Date range filter did not narrow statement");
+    await assertText(page.locator(".active-filters"), "De:", "Date range chip did not render");
+    await page.getByRole("button", { name: "Exportar CSV" }).click();
+    await assertText(page.locator(".export-feedback"), "CSV exportado (21 registros)", "CSV export confirmation missing");
+    await page.getByRole("button", { name: "Limpar filtros" }).click();
     const dataSource = page.getByLabel("Fonte dos dados do assistente");
     await dataSource.selectOption("plaid");
     await assertText(page.locator(".assistant-header"), "Plaid Sandbox (API)", "Plaid chat mode was not selected");
@@ -138,7 +176,7 @@ async function assertText(locator, text, message) {
     await page.locator(".prompt-chip").filter({ hasText: "Mostrar minhas contas" }).click();
     await page.waitForFunction(() => document.body.innerText.includes("Posição das contas em 31/12/2026"));
     await page.locator(".assistant-header .button-quiet").filter({ hasText: "Nova conversa" }).click();
-    await assertText(page.locator(".chat-thread"), "Olá! Sou o assistente MatriX", "New conversation did not reset the chat");
+    await assertText(page.locator(".chat-thread"), "Olá! Sou o MatriX Assistente", "New conversation did not reset the chat");
 
     const historyCount = await page.locator(".history-item").count();
     if (historyCount < 2) throw new Error("Conversation history was not saved");
@@ -169,7 +207,7 @@ async function assertText(locator, text, message) {
 
     page.once("dialog", (dialog) => dialog.accept());
     await page.locator(".assistant-header .button-danger").click();
-    await assertText(page.locator(".chat-thread"), "Olá! Sou o assistente MatriX", "Clear history did not reset the chat");
+    await assertText(page.locator(".chat-thread"), "Olá! Sou o MatriX Assistente", "Clear history did not reset the chat");
     await page.waitForFunction(() => {
       const saved = JSON.parse(localStorage.getItem("matrix-bank-chat-history-v1") || "[]");
       return saved.length === 1 && saved[0].messages.length === 1;

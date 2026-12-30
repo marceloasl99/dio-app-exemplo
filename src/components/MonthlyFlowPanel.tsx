@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { transactionsByMonth } from "../lib/finance/calculations";
 import { formatMoney, monthName } from "../lib/finance/formatting";
 import type { Currency, FinanceDataset, FinanceFilters } from "../lib/finance/types";
@@ -12,12 +12,12 @@ interface MonthlyFlowPanelProps {
 
 const CURRENCIES: Currency[] = ["BRL", "USD", "EUR"];
 const CHART_HEIGHT = 178;
-const LINE_W = 760;
-const LINE_H = 228;
-const LINE_PAD_LEFT = 62;
-const LINE_PAD_RIGHT = 12;
-const LINE_PAD_TOP = 16;
-const LINE_PAD_BOTTOM = 32;
+const DEFAULT_LINE_W = 1100;
+const LINE_H = 260;
+const LINE_PAD_LEFT = 66;
+const LINE_PAD_RIGHT = 18;
+const LINE_PAD_TOP = 18;
+const LINE_PAD_BOTTOM = 34;
 
 type ChartType = "bars" | "lines";
 
@@ -56,6 +56,27 @@ export default function MonthlyFlowPanel({ dataset, filters, setFilters, onOpenM
   const [selectedYear, setSelectedYear] = useState(() => years.at(-1) ?? "");
   const [chartType, setChartType] = useState<ChartType>("lines");
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [stageWidth, setStageWidth] = useState(DEFAULT_LINE_W);
+
+  useEffect(() => {
+    const element = stageRef.current;
+    if (!element) return;
+    const measure = () => {
+      const next = Math.round(element.getBoundingClientRect().width);
+      if (next > 0) setStageWidth(next);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const width = Math.round(entries[0]?.contentRect.width ?? 0);
+      if (width > 0) setStageWidth(width);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [chartType]);
+
+  const svgWidth = Math.max(320, stageWidth);
   const year = years.includes(selectedYear) ? selectedYear : years.at(-1) ?? "";
   const months = monthly.filter((month) => month.month.startsWith(`${year}-`));
 
@@ -78,8 +99,8 @@ export default function MonthlyFlowPanel({ dataset, filters, setFilters, onOpenM
   const barHeight = (cents: number) => Math.max(cents > 0 ? 4 : 2, (cents / maxValue) * CHART_HEIGHT);
 
   const plotLeft = LINE_PAD_LEFT;
-  const plotRight = LINE_W - LINE_PAD_RIGHT;
-  const plotWidth = plotRight - plotLeft;
+  const plotRight = svgWidth - LINE_PAD_RIGHT;
+  const plotWidth = Math.max(120, plotRight - plotLeft);
   const plotTop = LINE_PAD_TOP;
   const plotBottom = LINE_H - LINE_PAD_BOTTOM;
   const slotWidth = months.length ? plotWidth / months.length : plotWidth;
@@ -115,7 +136,7 @@ export default function MonthlyFlowPanel({ dataset, filters, setFilters, onOpenM
 
   const tooltipLeftPct = hoveredIndex !== null && months.length > 0
     ? chartType === "lines"
-      ? Math.min(Math.max(((inflowPoints[hoveredIndex]?.x ?? LINE_W / 2) / LINE_W) * 100, 15), 85)
+      ? Math.min(Math.max(((inflowPoints[hoveredIndex]?.x ?? svgWidth / 2) / svgWidth) * 100, 15), 85)
       : Math.min(Math.max(((hoveredIndex + 0.5) / months.length) * 100, 15), 85)
     : 50;
 
@@ -257,13 +278,15 @@ export default function MonthlyFlowPanel({ dataset, filters, setFilters, onOpenM
         <div
           className="flow-chart-stage"
           onMouseLeave={() => setHoveredIndex(null)}
+          ref={stageRef}
         >
           <svg
             aria-label={`Gráfico de linhas de entradas e saídas por mês em ${currency}`}
             className="flow-linechart"
-            preserveAspectRatio="xMidYMid meet"
+            height={LINE_H}
             role="img"
-            viewBox={`0 0 ${LINE_W} ${LINE_H}`}
+            viewBox={`0 0 ${svgWidth} ${LINE_H}`}
+            width="100%"
           >
             <defs>
               <linearGradient id={`${gradientPrefix}-in`} x1="0" y1="0" x2="0" y2="1">

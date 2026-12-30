@@ -114,4 +114,27 @@ describe("chat storage sanitizer", () => {
     expect(result?.[0].messages[1].text).toBe("broken trace");
     expect(result?.[0].messages[1].ragTrace).toBeUndefined();
   });
+
+  it("preserves valid highlights and filters out invalid ones", () => {
+    const result = sanitizeChatSessions([
+      {
+        ...validSession,
+        messages: [
+          {
+            id: "h1",
+            role: "assistant",
+            createdAt: "t",
+            text: "Resumo",
+            highlights: [
+              { label: "Disponível BRL", value: "R$ 100,00", tone: "income" },
+              { label: "Ruim", value: 123, tone: "invalid" }
+            ]
+          }
+        ]
+      }
+    ]);
+    expect(result?.[0].messages[0].highlights).toEqual([
+      { label: "Disponível BRL", value: "R$ 100,00", tone: "income" }
+    ]);
+  });
 });

@@ -1,5 +1,5 @@
 import type { ChatMessage, ChatSession } from "../../components/AssistantPanel";
-import type { RagCitation, RagStep, RagTrace } from "../finance/types";
+import type { ChatHighlight, RagCitation, RagStep, RagTrace } from "../finance/types";
 
 export const CHAT_STORAGE_KEY = "matrix-bank-chat-history-v1";
 const MAX_SESSIONS = 30;
@@ -66,6 +66,13 @@ function sanitizeMessage(value: unknown): ChatMessage | null {
     ? value.table.filter((row): row is Record<string, string> =>
         isRecord(row) && Object.values(row).every((cell) => typeof cell === "string"))
     : undefined;
+  const highlights: ChatHighlight[] | undefined = Array.isArray(value.highlights)
+    ? value.highlights.filter((item): item is ChatHighlight =>
+        isRecord(item) &&
+        typeof item.label === "string" &&
+        typeof item.value === "string" &&
+        (item.tone === undefined || item.tone === "neutral" || item.tone === "income" || item.tone === "expense"))
+    : undefined;
   const ragTrace = sanitizeRagTrace(value.ragTrace);
   return {
     id: value.id,
@@ -73,6 +80,7 @@ function sanitizeMessage(value: unknown): ChatMessage | null {
     createdAt: value.createdAt,
     text: value.text,
     ...(table && table.length ? { table } : {}),
+    ...(highlights && highlights.length ? { highlights } : {}),
     ...(ragTrace ? { ragTrace } : {}),
     ...(typeof value.source === "string" ? { source: value.source as ChatMessage["source"] } : {}),
     ...(value.failed === true ? { failed: true, retryText: typeof value.retryText === "string" ? value.retryText : undefined } : {})

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/logo.svg" width="112" alt="Logo do MatriX Bank" />
+  <img src="public/matrix-bank-logo.svg" width="120" alt="Logo do MatriX Bank" />
 </p>
 
 <h1 align="center">MatriX Bank</h1>
@@ -77,10 +77,11 @@ O material original da DIO (*MCP sem complicação — Open Finance com Pluggy e
 | **5. Mostrar as 5 transações mais recentes** | **Concluído** | Disponível no modo local e no modo Plaid Sandbox. |
 | **6. Resumir movimentações por categoria** | **Concluído** | Aba *Análise*, painel *AnalyticsDashboard*, chat local e chat Plaid. |
 | **7. Três padrões de gasto com evidência** | **Concluído** | `answerQuestion()` (modo local) e `answerSpendingPatterns()` (Edge Function Plaid) trazem total, participação %, nº de registros e exemplos de estabelecimentos. |
-| **8. Responder apenas com base nos dados disponíveis** | **Concluído** | Regras determinísticas no modo local/Plaid e guardrail de similaridade no simulador RAG (sem alucinação). |
-| **9. Nova conversa, histórico persistido e responsividade** | **Concluído** | `localStorage` sanitizado (`lib/chat/storage.ts`), desktop/tablet/mobile validados com Playwright. |
-| **10. Critérios de honestidade financeira** | **Concluído** | Moedas **nunca** são somadas/convertidas (incluindo correção no donut por contagem de lançamentos); positivo = saída e negativo = entrada (convenção Plaid); pendentes excluídas dos totais confirmados; somente leitura. |
-| **11. Credenciais fora do navegador** | **Concluído** | `PLAID_CLIENT_ID`, `PLAID_SECRET`, `access_token` e chave administrativa ficam somente na Edge Function / `public.plaid_items` com RLS fechado. |
+| **8. Responder apenas com base nos dados disponíveis** | **Concluído** | Campo de mensagem fixo (`Enter` envia, `Shift+Enter` quebra linha, bloqueia vazio), regras determinísticas para todas as categorias/contas no modo local/Plaid, mini cartões KPI (`highlights`) e guardrail de similaridade no simulador RAG. |
+| **9. Nova conversa, histórico persistido e responsividade** | **Concluído** | `localStorage` sanitizado (`lib/chat/storage.ts`), perguntas rápidas sem scroll interno, desktop/tablet/mobile validados com Playwright. |
+| **10. Perfil fictício, ajuda e exportação de extrato** | **Concluído** | Seções dedicadas de **Perfil** (dados simulados + consentimentos Open Finance), **Ajuda** (fluxo do sistema, regras DIO e FAQ), seleção de período **De / Até** e exportação em **CSV** (protegido contra fórmulas) e **JSON**. |
+| **11. Critérios de honestidade financeira** | **Concluído** | Moedas **nunca** são somadas/convertidas (incluindo correção no donut por contagem de lançamentos); positivo = saída e negativo = entrada (convenção Plaid); pendentes excluídas dos totais confirmados; somente leitura. |
+| **12. Credenciais fora do navegador** | **Concluído** | `PLAID_CLIENT_ID`, `PLAID_SECRET`, `access_token` e chave administrativa ficam somente na Edge Function / `public.plaid_items` com RLS fechado. |
 
 > **Observação sobre escopo:** operações de escrita (pagamentos, transferências, contratação de crédito), webhooks e arquitetura para escala de produção estão explicitamente fora do escopo desta demonstração educacional.
 
@@ -88,18 +89,22 @@ O material original da DIO (*MCP sem complicação — Open Finance com Pluggy e
 
 ## ✨ Recursos de interface, UX e gráficos interativos
 
-- **Nova identidade visual (`MatriX Bank`)**: monograma geométrico **M** ascendente em SVG com gradiente esmeralda, brilho vítreo sutil e nó luminoso menta ([MatrixLogo.tsx](file:///C:/1/0-dio-projeto/1/src/components/MatrixLogo.tsx) e [public/logo.svg](file:///C:/1/0-dio-projeto/1/public/logo.svg)), com IDs únicos via `useId()` para evitar colisões no DOM.
+- **Nova identidade visual (`MatriX Bank`)**: monograma geométrico **M** em duas fitas (platina e menta) com aro metálico menta-dourado, malha matricial sutil e diamante dourado em SVG (`src/components/MatrixLogo.tsx`, `public/matrix-bank-logo.svg` e `public/logo.svg`), com IDs únicos via `useId()` para evitar colisões no DOM.
 - **3 temas persistidos** (*claro*, *oceano* e *noturno*) com alto contraste e variáveis CSS centralizadas.
-- **Tipografia refinada e navegação clara**: sidebar destaca com precisão `Assistente`, `Contas e saldos`, `Extrato` e `Análises`; topbar exibe saudação por horário, resumo de contas, badge da fonte ativa e selo permanente `Demonstração · Dados fictícios`.
-- **Dashboard em 4 abas ([FinanceOverview.tsx](file:///C:/1/0-dio-projeto/1/src/components/FinanceOverview.tsx))**:
+- **Tipografia refinada e navegação clara**: sidebar destaca com precisão `Assistente`, `Contas e saldos`, `Extrato`, `Análises`, `Perfil` e `Ajuda`; card de perfil no rodapé da sidebar navega direto para a seção de dados fictícios.
+- **Dashboard em 4 abas (`src/components/FinanceOverview.tsx`)**:
   - *Resumo*: KPIs, saldos por moeda e fluxo do período filtrado.
   - *Contas*: cartões de ativos e dívidas clicáveis (filtram o extrato) e barra visual de **% do limite utilizado** no cartão de crédito.
-  - *Extrato*: filtros combináveis por período, mês, categoria, conta, moeda, status e busca, com **chips de filtros ativos** removíveis individualmente.
+  - *Extrato*: seleção de **período rápido**, intervalo **De / Até**, mês, categoria, conta, moeda, status e busca, com **chips removíveis** e exportação do recorte filtrado em **CSV** (BOM UTF-8, separador `;`, proteção contra *formula injection*) e **JSON** (com resumo por moeda e aviso de dados fictícios).
   - *Análise*: top categorias com tooltip (total, %, ticket médio, contagem) e clique abrindo o extrato filtrado.
-- **Fluxo de caixa mensal ([MonthlyFlowPanel.tsx](file:///C:/1/0-dio-projeto/1/src/components/MonthlyFlowPanel.tsx))**:
+- **Fluxo de caixa mensal em 100% da largura (`src/components/MonthlyFlowPanel.tsx`)**:
+  - Medição dinâmica via `ResizeObserver` para ocupar **100% da largura disponível** da página sem sobras laterais.
   - Alternância entre **Linhas** (com áreas em gradiente suave e eixo Y formatado) e **Barras** (com linhas de grade).
   - **Tooltip flutuante rico** em ambos os modos com clamp horizontal inteligente: entradas, saídas totais, consumo efetivo, saldo líquido, taxa de economia (`%`), variação de saídas vs mês anterior (**MoM %**) e contagem de registros.
   - Totalmente navegável por teclado (`tabIndex`, `Enter`/`Espaço`) e clique abrindo o extrato daquele mês.
+- **Seções de Perfil fictício e Ajuda**:
+  - `src/components/ProfileSection.tsx`: cadastro 100% simulado (*Marina Costa Oliveira — Cliente DIO*), CPF mascarado fictício, agência/conta ilustrativas, resumo de contas por moeda, preferências locais e quadro de consentimentos Open Finance (somente leitura).
+  - `src/components/HelpSection.tsx`: passo a passo de uso, comparativo das 3 fontes de dados, regras financeiras da DIO e FAQ expansível.
 - **Painel de análises ([AnalyticsDashboard.tsx](file:///C:/1/0-dio-projeto/1/src/components/AnalyticsDashboard.tsx))**:
   1. *Gastos por categoria* (ticket médio, %, maior estabelecimento, clicável para o extrato).
   2. *Fontes de entrada* (% das entradas, média mensal em 24 meses, créditos).
@@ -108,7 +113,7 @@ O material original da DIO (*MCP sem complicação — Open Finance com Pluggy e
   5. *Gastos por ano (expansível para 12 meses)* — inclui comparação **YoY** (ex.: `2026 vs 2025`), taxa de economia e clique nos meses expandidos.
   6. *Saldos e dívidas por conta* — variação de 24 meses (abertura vs fechamento), uso do limite e clique para filtrar o extrato.
   7. *Evolução de 24 meses* — eixo Y, zonas de hover por coluna inteira, linha guia vertical, halos nos pontos e tooltip flutuante completo.
-- **Chat resiliente ([AssistantPanel.tsx](file:///C:/1/0-dio-projeto/1/src/components/AssistantPanel.tsx))**: perguntas agrupadas por tema, fonte e horário em cada resposta, botão **Copiar**, **Tentar novamente** em erros, *skeleton* de carregamento, limpeza de histórico com confirmação e persistência defensiva em `localStorage`.
+- **Chat completo e resiliente (`src/components/AssistantPanel.tsx`)**: campo de mensagem fixo (`Enter` envia, `Shift+Enter` quebra linha, bloqueia vazio), mini cartões KPI (`highlights`) e tabelas nas respostas, perguntas rápidas **sem scroll interno**, fonte e horário em cada resposta, botão **Copiar**, **Tentar novamente** em erros, *skeleton* de carregamento, limpeza de histórico com confirmação e persistência defensiva em `localStorage`.
 
 ---
 
@@ -329,7 +334,8 @@ npx supabase functions deploy plaid-sandbox-data
 
 ```text
 public/
-  logo.svg                                Novo logo SVG standalone (favicon e README)
+  matrix-bank-logo.svg                    Novo logo SVG premium (README e favicon)
+  logo.svg                                Espelho do novo logo SVG
 scripts/
   generate-financial-demo.mjs             Gerador determinístico do dataset sintético
 src/
@@ -337,17 +343,20 @@ src/
   styles.css                              Sistema visual, 3 temas, tooltips flutuantes e estilos RAG
   vite-env.d.ts                           Tipagem de variáveis VITE_* (inclui VITE_BANK_ASSISTANT_URL)
   components/
-    AnalyticsDashboard.tsx                7 gráficos interativos com tooltips e drill-down
-    AssistantPanel.tsx                    Chat por perguntas rápidas, seletor de fonte e inspetor RAG
-    FinanceOverview.tsx                   Dashboard em 4 abas, chips de filtros e medidor de limite
-    MatrixLogo.tsx                        Logo SVG em React com IDs únicos (useId)
-    MonthlyFlowPanel.tsx                  Fluxo mensal (linhas/barras), eixo Y e tooltip MoM
+    AnalyticsDashboard.tsx                7 gráficos interativos responsivos com tooltips e drill-down
+    AssistantPanel.tsx                    Chat com composer, perguntas sem scroll e inspetor RAG
+    FinanceOverview.tsx                   Dashboard em 4 abas, De/Até, exportação CSV/JSON e medidor de limite
+    HelpSection.tsx                       Central de ajuda, regras financeiras DIO e FAQ
+    MatrixLogo.tsx                        Logo SVG premium em React com IDs únicos (useId)
+    MonthlyFlowPanel.tsx                  Fluxo mensal 100% largura (linhas/barras), eixo Y e tooltip MoM
     PlaidSandboxPanel.tsx                 Painel de consulta manual (somente leitura) Plaid Sandbox
+    ProfileSection.tsx                    Perfil/dados fictícios do cliente e consentimentos Open Finance
   data/
     financial-demo.json                   6 contas e 504 transações sintéticas (2025–2026)
   lib/
-    chat/storage.ts (+ .test.ts)          Persistência defensiva e sanitização de ragTrace
-    finance/calculations.ts (+ .test.ts)  Filtros, padrões de gasto e agregador para RAG
+    chat/storage.ts (+ .test.ts)          Persistência defensiva e sanitização de highlights/ragTrace
+    finance/calculations.ts (+ .test.ts)  Filtros De/Até, categorias/contas, padrões e agregador RAG
+    finance/exportStatement.ts (+ .test.ts) Exportação CSV/JSON com guarda contra formula injection
     finance/formatting.ts                 Formatação pt-BR de moedas e datas
     finance/types.ts                      Tipos financeiros e contratos RAG
     plaid/types.ts                        Tipos das respostas Plaid Sandbox

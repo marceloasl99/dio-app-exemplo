@@ -48,11 +48,19 @@ export type DashboardPeriod = "all" | "current" | "last3" | "last12" | "year";
 export interface FinanceFilters {
   month: string;
   period: DashboardPeriod;
+  dateFrom: string;
+  dateTo: string;
   category: string;
   accountId: string;
   currency: string;
   status: "all" | "confirmed" | "pending";
   search: string;
+}
+
+export interface ChatHighlight {
+  label: string;
+  value: string;
+  tone?: "neutral" | "income" | "expense";
 }
 
 export interface CurrencyTotals {
@@ -119,6 +127,7 @@ export interface RagTrace {
 export interface AssistantReply {
   text: string;
   table?: Array<Record<string, string>>;
+  highlights?: ChatHighlight[];
   totals?: CurrencyTotals[];
   ragTrace?: RagTrace;
 }

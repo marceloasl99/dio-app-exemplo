@@ -206,4 +206,31 @@ describe("MatriX local financial sample", () => {
     expect(context.byCurrency.every((item) => item.topCategories.length <= 3)).toBe(true);
     expect(JSON.stringify(context)).not.toContain("Restaurante Sabor & Arte");
   });
+
+  it("filters transactions by explicit dateFrom and dateTo range", () => {
+    const rows = filterTransactions(dataset, {
+      ...DEFAULT_FILTERS,
+      dateFrom: "2026-02-01",
+      dateTo: "2026-03-31"
+    });
+    expect(rows).toHaveLength(42);
+    expect(rows.every((transaction) => transaction.date >= "2026-02-01" && transaction.date <= "2026-03-31")).toBe(true);
+  });
+
+  it("recognizes typed categories, account-scoped statements, highlights and unsupported questions", () => {
+    const housing = answerQuestion("Quanto gastei com moradia?", dataset, DEFAULT_FILTERS);
+    expect(housing.text).toContain("Gastos em Moradia");
+    expect(housing.highlights?.length).toBeGreaterThan(0);
+
+    const cardStatement = answerQuestion("Mostrar extrato do cartão de crédito", dataset, DEFAULT_FILTERS);
+    expect(cardStatement.text).toContain("Cartão de crédito");
+    expect(cardStatement.table?.every((row) => row.Conta === "Cartão de crédito")).toBe(true);
+
+    const accounts = answerQuestion("Mostrar minhas contas", dataset, DEFAULT_FILTERS);
+    expect(accounts.highlights?.some((item) => item.label === "Disponível BRL")).toBe(true);
+
+    const unknown = answerQuestion("Qual a previsão do tempo hoje?", dataset, DEFAULT_FILTERS);
+    expect(unknown.text).toContain("Sem inventar números");
+    expect(unknown.table).toBeUndefined();
+  });
 });
