@@ -25,7 +25,7 @@ export function formatDate(isoDate: string, options: Intl.DateTimeFormatOptions 
 }
 
 export function monthName(month: string): string {
-  if (month === "all") return "janeiro a dezembro de 2026";
+  if (month === "all") return "todo o período";
   const [year, monthNumber] = month.split("-").map(Number);
   return new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" })
     .format(new Date(year, monthNumber - 1, 1));

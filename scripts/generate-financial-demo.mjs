@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const transactions = [];
+const pendingMonths = new Set(["2025-03", "2025-09", "2026-10"]);
 
 const baseTransactions = [
   { day: 5, accountId: "checking-brl", description: "Salário mensal", amountCents: -850000, currency: "BRL", category: "Renda", movementType: "income" },
@@ -26,11 +27,12 @@ const baseTransactions = [
   { day: 22, accountId: "loan-brl", description: "Amortização do empréstimo", amountCents: -45000, currency: "BRL", category: "Pagamento de dívida", movementType: "debt_payment", pair: "loan-payment" }
 ];
 
-for (let monthIndex = 0; monthIndex < 12; monthIndex += 1) {
-  const month = String(monthIndex + 1).padStart(2, "0");
-  const year = 2026;
+for (let monthIndex = 0; monthIndex < 24; monthIndex += 1) {
+  const month = String((monthIndex % 12) + 1).padStart(2, "0");
+  const year = 2025 + Math.floor(monthIndex / 12);
+  const monthKey = `${year}-${month}`;
   for (const [baseIndex, base] of baseTransactions.entries()) {
-    const pending = baseIndex === 5 && [1, 5, 9].includes(monthIndex);
+    const pending = baseIndex === 5 && pendingMonths.has(monthKey);
     transactions.push({
       id: `tx-${year}-${month}-${String(baseIndex + 1).padStart(3, "0")}`,
       date: `${year}-${month}-${String(base.day).padStart(2, "0")}`,
@@ -71,8 +73,9 @@ for (let monthIndex = 0; monthIndex < 12; monthIndex += 1) {
   });
 }
 
-for (let monthIndex = 0; monthIndex < 12; monthIndex += 1) {
-  const month = String(monthIndex + 1).padStart(2, "0");
+for (let monthIndex = 0; monthIndex < 24; monthIndex += 1) {
+  const month = String((monthIndex % 12) + 1).padStart(2, "0");
+  const year = 2025 + Math.floor(monthIndex / 12);
   const index = monthIndex + 1;
   const descriptions = [
     ["checking-brl", "Padaria Ponto Quente", 6400 + index * 75, "BRL", "Alimentação", "expense"],
@@ -88,10 +91,10 @@ for (let monthIndex = 0; monthIndex < 12; monthIndex += 1) {
     ["usd-checking", "Compra digital internacional", 1999 + index * 110, "USD", "Compras", "expense"],
     ["eur-reserve", "Transporte urbano", 1800 + index * 95, "EUR", "Transporte", "expense"]
   ];
-  const [accountId, description, amountCents, currency, category, movementType] = descriptions[monthIndex];
+  const [accountId, description, amountCents, currency, category, movementType] = descriptions[monthIndex % 12];
   transactions.push({
-    id: `tx-2026-${month}-021`,
-    date: `2026-${month}-28`,
+    id: `tx-${year}-${month}-021`,
+    date: `${year}-${month}-28`,
     accountId,
     description,
     amountCents,
@@ -110,7 +113,7 @@ const definitions = [
   { id: "usd-checking", name: "Conta em dólar", type: "depository", subtype: "checking", currency: "USD", classification: "asset", openingBalanceCents: 250000 },
   { id: "eur-reserve", name: "Conta em euro", type: "depository", subtype: "savings", currency: "EUR", classification: "asset", openingBalanceCents: 80000, availableBalanceCents: null },
   { id: "credit-brl", name: "Cartão de crédito", type: "credit", subtype: "credit card", currency: "BRL", classification: "liability", openingBalanceCents: 220000, creditLimitCents: 1500000 },
-  { id: "loan-brl", name: "Empréstimo pessoal", type: "loan", subtype: "personal loan", currency: "BRL", classification: "liability", openingBalanceCents: 680000, availableBalanceCents: null }
+  { id: "loan-brl", name: "Empréstimo pessoal", type: "loan", subtype: "personal loan", currency: "BRL", classification: "liability", openingBalanceCents: 1600000, availableBalanceCents: null }
 ];
 
 const accounts = definitions.map((definition) => {
@@ -137,6 +140,7 @@ const accounts = definitions.map((definition) => {
     subtype: definition.subtype,
     currency: definition.currency,
     classification: definition.classification,
+    openingBalanceCents: definition.openingBalanceCents,
     balanceCents,
     availableBalanceCents,
     creditLimitCents: definition.creditLimitCents ?? null,
@@ -149,7 +153,7 @@ const data = {
   metadata: {
     title: "MatriX Bank - amostra fictícia para o desafio DIO",
     source: "Dados locais sintéticos; não são resposta de API bancária.",
-    periodStart: "2026-01-01",
+    periodStart: "2025-01-01",
     periodEnd: "2026-12-31",
     currencyConvention: "Plaid: amountCents positivo representa saída; negativo representa entrada.",
     transactionCount: transactions.length,
@@ -162,4 +166,4 @@ const data = {
 const target = resolve(root, "src/data/financial-demo.json");
 mkdirSync(dirname(target), { recursive: true });
 writeFileSync(target, `${JSON.stringify(data, null, 2)}\n`, "utf8");
-console.log(`Generated ${transactions.length} fictional transactions across 12 months.`);
+console.log(`Generated ${transactions.length} fictional transactions across 24 months.`);

@@ -97,9 +97,27 @@ export function latestTransactions(transactions: Transaction[], limit = 5): Tran
     .slice(0, limit);
 }
 
+function monthsBetween(startMonth: string, endMonth: string): string[] {
+  const [startYear, startNumber] = startMonth.split("-").map(Number);
+  const [endYear, endNumber] = endMonth.split("-").map(Number);
+  const months: string[] = [];
+  let year = startYear;
+  let month = startNumber;
+  while (year < endYear || (year === endYear && month <= endNumber)) {
+    months.push(`${year}-${String(month).padStart(2, "0")}`);
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+  }
+  return months;
+}
+
 export function transactionsByMonth(transactions: Transaction[], currency: Currency) {
-  return Array.from({ length: 12 }, (_, index) => {
-    const month = `2026-${String(index + 1).padStart(2, "0")}`;
+  if (!transactions.length) return [];
+  const transactionMonths = transactions.map((transaction) => transaction.date.slice(0, 7)).sort();
+  return monthsBetween(transactionMonths[0], transactionMonths[transactionMonths.length - 1]).map((month) => {
     const matching = transactions.filter((transaction) =>
       transaction.date.startsWith(month) &&
       transaction.currency === currency &&
@@ -118,10 +136,18 @@ export function transactionsByMonth(transactions: Transaction[], currency: Curre
   });
 }
 
-function selectedPeriod(filters: FinanceFilters): string {
+function dateLabel(date: string): string {
+  return `${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(0, 4)}`;
+}
+
+function rangeLabel(start: string, end: string): string {
+  return `${dateLabel(start)} a ${dateLabel(end)}`;
+}
+
+function selectedPeriod(filters: FinanceFilters, dataset: FinanceDataset): string {
   return filters.month === "all"
-    ? "01/01/2026 a 31/12/2026"
-    : `${monthName(filters.month)} de 2026`;
+    ? rangeLabel(dataset.metadata.periodStart, dataset.metadata.periodEnd)
+    : monthName(filters.month);
 }
 
 function recordNote(transactions: Transaction[]): string {
@@ -141,22 +167,67 @@ function tableFor(transactions: Transaction[], dataset: FinanceDataset) {
   }));
 }
 
-function monthFromQuestion(text: string): string | null {
-  for (const [name, number] of Object.entries(MONTHS)) {
-    if (text.includes(name)) return `2026-${number}`;
-  }
-  return null;
+function monthsFromQuestion(text: string, dataset: FinanceDataset): string[] {
+  const pattern = new RegExp(`(${Object.keys(MONTHS).join("|")})(?:\\s+(?:de\\s+)?(20\\d{2}))?`, "g");
+  const matches = [...text.matchAll(pattern)];
+  const explicitYears = [...text.matchAll(/\b20\d{2}\b/g)].map((match) => match[0]);
+  const commonYear = new Set(explicitYears).size === 1 ? explicitYears[0] : null;
+  const latestYear = dataset.metadata.periodEnd.slice(0, 4);
+  return matches.map((match) => {
+    const year = match[2] ?? commonYear ?? latestYear;
+    return `${year}-${MONTHS[match[1]]}`;
+  });
 }
 
-function compareMonths(question: string, transactions: Transaction[], currency: Currency) {
-  const askedMonths = Object.entries(MONTHS)
-    .filter(([name]) => question.includes(name))
-    .map(([, number]) => `2026-${number}`);
+function monthFromQuestion(text: string, dataset: FinanceDataset): string | null {
+  return monthsFromQuestion(text, dataset)[0] ?? null;
+}
+
+function lastMonthsStart(periodEnd: string, monthCount: number): string {
+  const [year, month] = periodEnd.split("-").map(Number);
+  const start = new Date(Date.UTC(year, month - monthCount, 1));
+  return `${start.getUTCFullYear()}-${String(start.getUTCMonth() + 1).padStart(2, "0")}-01`;
+}
+
+function compareMonths(monthKeys: string[], transactions: Transaction[], currency: Currency) {
   const monthly = transactionsByMonth(transactions, currency);
-  const selected = askedMonths.length >= 2
-    ? [monthly.find((month) => month.month === askedMonths[0]), monthly.find((month) => month.month === askedMonths[1])]
-    : [monthly[10], monthly[11]];
-  return selected.filter((month): month is NonNullable<typeof month> => Boolean(month));
+  const selectedKeys = monthKeys.length >= 2
+    ? monthKeys.slice(0, 2)
+    : monthly.slice(-2).map((month) => month.month);
+  return selectedKeys.map((key) => monthly.find((month) => month.month === key))
+    .filter((month): month is NonNullable<typeof month> => Boolean(month));
+}
+
+function dateRange(periodStart: string, periodEnd: string, rows: Transaction[]): Transaction[] {
+  return rows.filter((transaction) => transaction.date >= periodStart && transaction.date <= periodEnd);
+}
+
+function hasMonthInQuestion(text: string, dataset: FinanceDataset): boolean {
+  return monthFromQuestion(text, dataset) !== null;
+}
+
+function periodForQuestion(
+  filters: FinanceFilters,
+  dataset: FinanceDataset,
+  asksLast12Months: boolean,
+  asksFullHistory: boolean,
+  requestedYear: string | null,
+  hasMonth: boolean
+): { start: string; end: string; label: string } {
+  if (asksLast12Months) {
+    const start = lastMonthsStart(dataset.metadata.periodEnd, 12);
+    return { start, end: dataset.metadata.periodEnd, label: rangeLabel(start, dataset.metadata.periodEnd) };
+  }
+  if (requestedYear && !hasMonth && !asksFullHistory) {
+    const start = `${requestedYear}-01-01`;
+    const end = `${requestedYear}-12-31`;
+    return { start, end, label: rangeLabel(start, end) };
+  }
+  const start = filters.month === "all" ? dataset.metadata.periodStart : `${filters.month}-01`;
+  const end = filters.month === "all"
+    ? dataset.metadata.periodEnd
+    : `${filters.month}-${new Date(Number(filters.month.slice(0, 4)), Number(filters.month.slice(5, 7)), 0).getDate()}`;
+  return { start, end, label: selectedPeriod(filters, dataset) };
 }
 
 export function answerQuestion(
@@ -165,13 +236,25 @@ export function answerQuestion(
   filters: FinanceFilters
 ): AssistantReply {
   const text = question.toLocaleLowerCase("pt-BR");
-  const asksYear = text.includes("12 meses") || text.includes("ano") || text.includes("anual");
+  const asksLast12Months = text.includes("12 meses") || text.includes("doze meses") || text.includes("último ano") || text.includes("ultimo ano");
+  const asksFullHistory = text.includes("24 meses") || text.includes("2 anos") || text.includes("dois anos") || text.includes("todo o período") || text.includes("histórico completo");
+  const asksYear = text.includes("ano") || text.includes("anual") || asksFullHistory;
   const asksCurrentMonth = text.includes("deste mês") || text.includes("deste mes") || text.includes("este mês") || text.includes("este mes");
-  const selectedMonth = asksYear ? "all" : monthFromQuestion(text) ?? (asksCurrentMonth ? "2026-12" : filters.month);
+  const questionMonth = monthFromQuestion(text, dataset);
+  const selectedMonth = asksLast12Months || asksFullHistory || asksYear
+    ? "all"
+    : questionMonth ?? (asksCurrentMonth ? dataset.metadata.periodEnd.slice(0, 7) : filters.month);
   const activeFilters = { ...filters, month: selectedMonth };
-  const rows = filterTransactions(dataset, activeFilters);
+  const hasMonth = hasMonthInQuestion(text, dataset);
+  const requestedYear = text.match(/\b20\d{2}\b/)?.[0] ?? null;
+  const requestedPeriod = periodForQuestion(activeFilters, dataset, asksLast12Months, asksFullHistory, requestedYear, hasMonth);
+  const rows = dateRange(
+    requestedPeriod.start,
+    requestedPeriod.end,
+    filterTransactions(dataset, activeFilters)
+  );
   const counts = recordNote(rows);
-  const period = selectedPeriod(activeFilters);
+  const period = requestedPeriod.label;
 
   if (text.includes("conta") || text.includes("mostrar minhas contas") || text.includes("saldo")) {
     const assets = dataset.accounts.filter((account) => account.classification === "asset");
@@ -191,7 +274,7 @@ export function answerQuestion(
         : formatMoney(account.availableCreditCents, account.currency)
     }));
     return {
-      text: `Posição das contas em 31/12/2026. Foram consultadas ${dataset.accounts.length} contas fictícias; os saldos são mostrados por moeda e não foram convertidos.`,
+      text: `Posição das contas em ${dateLabel(dataset.metadata.periodEnd)}. Foram consultadas ${dataset.accounts.length} contas fictícias; os saldos são mostrados por moeda e não foram convertidos.`,
       table
     };
   }
@@ -208,17 +291,26 @@ export function answerQuestion(
     const comparisonFilters = { ...filters, month: "all" };
     const comparisonRows = filterTransactions(dataset, comparisonFilters);
     const currencies = filters.currency === "all" ? CURRENCIES : [filters.currency as Currency];
+    const askedMonths = monthsFromQuestion(text, dataset);
+    const monthlyKeys = transactionsByMonth(comparisonRows, currencies[0] ?? "BRL").map((month) => month.month);
+    const comparedMonths = askedMonths.length >= 2
+      ? askedMonths.slice(0, 2)
+      : monthlyKeys.slice(-2);
     const compareTable = currencies.flatMap((currency) =>
-      compareMonths(text, comparisonRows, currency).map((month) => ({
+      compareMonths(comparedMonths, comparisonRows, currency).map((month) => ({
         Mês: monthName(month.month),
         Moeda: currency,
         Gastos: formatMoney(month.expenseCents, currency),
         Registros: String(month.count)
       }))
     );
-    const count = comparisonRows.filter((transaction) => !transaction.pending).length;
+    const comparedSet = new Set(comparedMonths);
+    const count = comparisonRows.filter((transaction) =>
+      comparedSet.has(transaction.date.slice(0, 7)) && !transaction.pending
+    ).length;
+    const comparisonPeriod = comparedMonths.map(monthName).join(" e ");
     return {
-      text: `Comparação de gastos confirmados entre os meses indicados (ou novembro e dezembro de 2026); foram analisados ${count} registros confirmados no período anual filtrado. Cada moeda é comparada separadamente.`,
+      text: `Comparação de gastos confirmados entre ${comparisonPeriod}; foram analisados ${count} registros confirmados. Cada moeda é comparada separadamente.`,
       table: compareTable
     };
   }
@@ -267,7 +359,7 @@ export function answerQuestion(
       : filters.currency as Currency;
     const monthly = transactionsByMonth(rows, currency);
     return {
-      text: `Visão mensal de ${currency} para 2026; ${rows.filter((transaction) => transaction.currency === currency && !transaction.pending).length} registros confirmados analisados. O arquivo cobre janeiro a dezembro; pendências ficam fora dos totais.`,
+      text: `Visão mensal de ${currency} no período ${period}; ${rows.filter((transaction) => transaction.currency === currency && !transaction.pending).length} registros confirmados analisados. Pendências ficam fora dos totais.`,
       table: monthly.map((month) => ({
         Mês: monthName(month.month),
         Entradas: formatMoney(month.inflowsCents, currency),

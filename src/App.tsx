@@ -19,7 +19,7 @@ function welcomeMessage(): ChatMessage {
     id: createId(),
     role: "assistant",
     createdAt: new Date().toISOString(),
-    text: "Olá! Sou a MatriX IA. O que você quer entender sobre suas finanças?\n\nPosso resumir o extrato fictício de 2026, explicar entradas e saídas ou comparar gastos por categoria e moeda."
+    text: "Olá! Sou a MatriX IA. O que você quer entender sobre suas finanças?\n\nPosso resumir o histórico fictício de 2025 e 2026, explicar entradas e saídas ou comparar gastos por categoria e moeda."
   };
 }
 

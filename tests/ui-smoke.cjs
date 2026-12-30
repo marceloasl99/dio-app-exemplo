@@ -43,12 +43,16 @@ async function assertText(locator, text, message) {
 
     await page.goto(url, { waitUntil: "networkidle" });
     await assertText(page.locator(".demo-badge"), "Demonstração · Dados fictícios", "Fictional-data badge is missing");
+    await assertText(page.locator(".overview-heading"), "Dois anos, com clareza", "Expected a two-year financial overview");
     await assertText(page.locator(".plaid-panel"), "Consultar Plaid Sandbox", "Plaid Sandbox API panel did not render");
     await assertText(page.locator(".debt-section"), "Limite disponível", "Credit-card available limit is not shown");
     await assertText(page.locator(".balance-grid"), "EUR", "EUR account was omitted from the available-balance summary");
     await assertText(page.locator(".balance-grid"), "Não informado", "Missing EUR available balance should not be inferred");
     await assertText(page.locator(".transaction-list"), "Mercado do Bairro", "Local transaction data did not render");
-    await assertText(page.locator(".activity-title"), "252 movimentações", "Expected the full year dataset");
+    await assertText(page.locator(".activity-title"), "504 movimentações", "Expected the full two-year dataset");
+    if (await page.locator(".month-chart").count() !== 2) {
+      throw new Error("Expected one monthly chart group for each year");
+    }
     if (!(await page.getByLabel("Enviar mensagem").isDisabled())) {
       throw new Error("Empty messages should not be sendable");
     }
@@ -59,18 +63,21 @@ async function assertText(locator, text, message) {
     await assertText(page.locator(".chat-message.assistant").last(), "registros confirmados analisados", "Numeric answer omitted analyzed record count");
 
     await page.getByLabel("Filtrar por mês").selectOption("2026-03");
-    await assertText(page.locator(".activity-title"), "21 de 252", "Month filter did not reduce the statement");
+    await assertText(page.locator(".activity-title"), "21 de 504", "Month filter did not reduce the statement");
     await page.getByLabel("Filtrar por situação").selectOption("pending");
-    await assertText(page.locator(".activity-title"), "0 de 252", "Pending filter should be empty in March");
+    await assertText(page.locator(".activity-title"), "0 de 504", "Pending filter should be empty in March");
     await page.getByRole("button", { name: "Limpar filtros" }).click();
     await page.getByLabel("Filtrar por situação").selectOption("pending");
-    await assertText(page.locator(".activity-title"), "3 de 252", "Expected exactly three pending records");
+    await assertText(page.locator(".activity-title"), "3 de 504", "Expected exactly three pending records");
     await assertText(page.locator(".transaction-list"), "Pendente", "Pending transactions were not visibly marked");
 
     await page.getByRole("button", { name: "Limpar filtros" }).click();
     await page.getByLabel("Filtrar por categoria").selectOption("Alimentação");
     await page.getByLabel("Filtrar por moeda").selectOption("EUR");
-    await assertText(page.locator(".activity-title"), "9 de 252", "Category and currency filters did not combine");
+    await assertText(page.locator(".activity-title"), "18 de 504", "Category and currency filters did not combine");
+    await page.getByRole("button", { name: "Limpar filtros" }).click();
+    await page.getByLabel("Filtrar por mês").selectOption("2025-03");
+    await assertText(page.locator(".activity-title"), "21 de 504", "The 2025 month filter did not reduce the statement");
 
     const composer = page.getByLabel("Escreva sua pergunta financeira");
     const userMessageCount = await page.locator(".chat-message.user").count();

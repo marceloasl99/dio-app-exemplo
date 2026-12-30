@@ -8,6 +8,7 @@ export interface Account {
   subtype: string;
   currency: Currency;
   classification: "asset" | "liability";
+  openingBalanceCents: number;
   balanceCents: number;
   availableBalanceCents: number | null;
   creditLimitCents: number | null;

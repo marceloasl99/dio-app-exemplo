@@ -29,7 +29,7 @@ const suggestions = [
   "Ver minhas 5 últimas transações",
   "Quanto gastei com alimentação?",
   "Resumir minhas movimentações por categoria",
-  "Mostrar visão dos últimos 12 meses"
+  "Mostrar visão dos últimos 24 meses"
 ];
 
 export default function AssistantPanel({

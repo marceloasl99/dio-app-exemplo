@@ -5,22 +5,49 @@ import {
   DEFAULT_FILTERS,
   filterTransactions,
   summarizeTransactions,
-  topCategories
+  topCategories,
+  transactionsByMonth
 } from "./calculations";
 import type { FinanceDataset } from "./types";
 
 const dataset = rawDataset as FinanceDataset;
 
 describe("MatriX local financial sample", () => {
-  it("contains six accounts and 252 records across all months of 2026", () => {
+  it("contains six accounts and 504 records across 24 complete months", () => {
     expect(dataset.accounts).toHaveLength(6);
-    expect(dataset.transactions).toHaveLength(252);
-    expect(dataset.metadata.periodStart).toBe("2026-01-01");
+    expect(dataset.transactions).toHaveLength(504);
+    expect(dataset.metadata.periodStart).toBe("2025-01-01");
     expect(dataset.metadata.periodEnd).toBe("2026-12-31");
-    for (let month = 1; month <= 12; month += 1) {
-      const monthKey = `2026-${String(month).padStart(2, "0")}`;
-      expect(dataset.transactions.filter((transaction) => transaction.date.startsWith(monthKey))).toHaveLength(21);
+    expect(new Set(dataset.transactions.map((transaction) => transaction.id)).size).toBe(504);
+    expect(dataset.transactions.every((transaction) =>
+      dataset.accounts.some((account) => account.id === transaction.accountId)
+    )).toBe(true);
+    for (let year = 2025; year <= 2026; year += 1) {
+      for (let month = 1; month <= 12; month += 1) {
+        const monthKey = `${year}-${String(month).padStart(2, "0")}`;
+        expect(dataset.transactions.filter((transaction) => transaction.date.startsWith(monthKey))).toHaveLength(21);
+      }
     }
+    expect(transactionsByMonth(dataset.transactions, "BRL")).toHaveLength(24);
+    expect(transactionsByMonth(dataset.transactions, "BRL")[0]?.month).toBe("2025-01");
+    expect(transactionsByMonth(dataset.transactions, "BRL").at(-1)?.month).toBe("2026-12");
+  });
+
+  it("answers last-12-month and full-24-month requests with the correct periods", () => {
+    const last12 = answerQuestion("Mostrar visão dos últimos 12 meses", dataset, DEFAULT_FILTERS);
+    expect(last12.table).toHaveLength(12);
+    expect(last12.text).toContain("01/01/2026 a 31/12/2026");
+
+    const full24 = answerQuestion("Mostrar visão dos últimos 24 meses", dataset, DEFAULT_FILTERS);
+    expect(full24.table).toHaveLength(24);
+    expect(full24.text).toContain("01/01/2025 a 31/12/2026");
+    expect(full24.text).toContain("registros confirmados analisados");
+  });
+
+  it("compares the same named month across both years when years are requested", () => {
+    const reply = answerQuestion("Compare março de 2025 e março de 2026", dataset, DEFAULT_FILTERS);
+    expect(reply.table?.some((row) => row["Mês"] === "março de 2025")).toBe(true);
+    expect(reply.table?.some((row) => row["Mês"] === "março de 2026")).toBe(true);
   });
 
   it("keeps exactly three pending records out of confirmed totals", () => {
@@ -48,8 +75,24 @@ describe("MatriX local financial sample", () => {
 
   it("marks the EUR availability and loan availability as not informed", () => {
     expect(dataset.accounts.find((account) => account.id === "eur-reserve")?.availableBalanceCents).toBeNull();
-    expect(dataset.accounts.find((account) => account.id === "loan-brl")?.availableBalanceCents).toBeNull();
-    expect(dataset.accounts.find((account) => account.id === "credit-brl")?.availableCreditCents).not.toBeNull();
+    const loan = dataset.accounts.find((account) => account.id === "loan-brl");
+    const creditCard = dataset.accounts.find((account) => account.id === "credit-brl");
+    expect(loan?.availableBalanceCents).toBeNull();
+    expect(loan?.balanceCents).toBeGreaterThan(0);
+    expect(creditCard?.availableCreditCents).not.toBeNull();
+    expect(creditCard?.availableCreditCents).toBeGreaterThanOrEqual(0);
+  });
+
+  it("reconciles each closing account balance from its opening balance and confirmed activity", () => {
+    for (const account of dataset.accounts) {
+      const signedActivity = dataset.transactions
+        .filter((transaction) => transaction.accountId === account.id && !transaction.pending)
+        .reduce((sum, transaction) => sum + transaction.amountCents, 0);
+      const expectedBalance = account.classification === "asset"
+        ? account.openingBalanceCents - signedActivity
+        : account.openingBalanceCents + signedActivity;
+      expect(account.balanceCents).toBe(expectedBalance);
+    }
   });
 
   it("filters by month, category, currency, account, status and text together", () => {
@@ -73,7 +116,7 @@ describe("MatriX local financial sample", () => {
     )).toBe(true);
   });
 
-  it("uses the full year for monthly comparisons and includes period and count in numeric answers", () => {
+  it("uses the full dataset for monthly comparisons and reports only compared records", () => {
     const reply = answerQuestion("Compare meus gastos de novembro e dezembro", dataset, {
       ...DEFAULT_FILTERS,
       month: "2026-02"

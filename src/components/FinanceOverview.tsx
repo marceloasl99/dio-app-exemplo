@@ -9,10 +9,28 @@ interface FinanceOverviewProps {
   setFilters: Dispatch<SetStateAction<FinanceFilters>>;
 }
 
-const monthOptions = Array.from({ length: 12 }, (_, index) => {
-  const key = `2026-${String(index + 1).padStart(2, "0")}`;
-  return { key, label: monthName(key) };
-});
+function monthKeysBetween(startDate: string, endDate: string): string[] {
+  const [startYear, startMonth] = startDate.split("-").map(Number);
+  const [endYear, endMonth] = endDate.split("-").map(Number);
+  const months: string[] = [];
+  let year = startYear;
+  let month = startMonth;
+  while (year < endYear || (year === endYear && month <= endMonth)) {
+    months.push(`${year}-${String(month).padStart(2, "0")}`);
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+  }
+  return months;
+}
+
+function monthPeriodLabel(date: string): string {
+  const [year, month] = date.split("-").map(Number);
+  return new Intl.DateTimeFormat("pt-BR", { month: "short", year: "numeric" })
+    .format(new Date(year, month - 1, 1));
+}
 
 export default function FinanceOverview({ dataset, filters, setFilters }: FinanceOverviewProps) {
   const visible = filterTransactions(dataset, filters);
@@ -44,6 +62,13 @@ export default function FinanceOverview({ dataset, filters, setFilters }: Financ
   const chartCurrency = filters.currency === "all" ? "BRL" : filters.currency;
   const monthly = transactionsByMonth(dataset.transactions, chartCurrency as "BRL" | "USD" | "EUR");
   const chartMax = Math.max(...monthly.map((month) => month.outflowsCents), 1);
+  const monthlyByYear = [...new Set(monthly.map((month) => month.month.slice(0, 4)))]
+    .map((year) => ({
+      year,
+      months: monthly.filter((month) => month.month.startsWith(`${year}-`))
+    }));
+  const monthOptions = monthKeysBetween(dataset.metadata.periodStart, dataset.metadata.periodEnd)
+    .map((key) => ({ key, label: monthName(key) }));
   const categories = [...new Set(dataset.transactions.map((transaction) => transaction.category))].sort();
   const currencyOptions = [...new Set(dataset.transactions.map((transaction) => transaction.currency))].sort();
   function changeFilter(key: keyof FinanceFilters, value: string) {
@@ -66,15 +91,15 @@ export default function FinanceOverview({ dataset, filters, setFilters }: Financ
       <div className="overview-heading">
         <div>
           <p className="eyebrow">SEU RESUMO FINANCEIRO</p>
-          <h2>Um ano, com clareza.</h2>
+          <h2>Dois anos, com clareza.</h2>
         </div>
-        <span className="period-pill">01 jan — 31 dez 2026</span>
+        <span className="period-pill">{monthPeriodLabel(dataset.metadata.periodStart)} — {monthPeriodLabel(dataset.metadata.periodEnd)}</span>
       </div>
 
       <section className="balance-section" id="accounts">
         <div className="section-title">
           <h3>Dinheiro disponível</h3>
-          <span>Por moeda · posição em 31/12/2026</span>
+          <span>Por moeda · posição em {dataset.metadata.periodEnd.split("-").reverse().join("/")}</span>
         </div>
         <div className="balance-grid">
           {balances.map((entry) => (
@@ -184,7 +209,7 @@ export default function FinanceOverview({ dataset, filters, setFilters }: Financ
           <label>
             <span>Mês</span>
             <select aria-label="Filtrar por mês" value={filters.month} onChange={(event) => changeFilter("month", event.target.value)}>
-              <option value="all">Ano completo</option>
+              <option value="all">Todo o período (24 meses)</option>
               {monthOptions.map((month) => <option key={month.key} value={month.key}>{month.label}</option>)}
             </select>
           </label>
@@ -227,23 +252,30 @@ export default function FinanceOverview({ dataset, filters, setFilters }: Financ
             <div><h4>Movimentação mês a mês</h4><p>Saídas confirmadas em {chartCurrency}; selecione uma coluna para filtrar.</p></div>
             <span className="chart-legend"><i /> Saídas</span>
           </div>
-          <div className="month-chart" role="group" aria-label="Filtrar o extrato por mês">
-            {monthly.map((month) => {
-              const height = month.outflowsCents ? Math.max(8, (month.outflowsCents / chartMax) * 90) : 3;
-              return (
-                <button
-                  aria-label={`Filtrar ${monthName(month.month)}`}
-                  aria-pressed={filters.month === month.month}
-                  className={filters.month === month.month ? "month-column active" : "month-column"}
-                  key={month.month}
-                  onClick={() => changeFilter("month", filters.month === month.month ? "all" : month.month)}
-                  type="button"
-                >
-                  <span className="bar" style={{ height: `${height}px` }} />
-                  <small>{month.month.slice(5)}</small>
-                </button>
-              );
-            })}
+          <div className="month-chart-timeline" role="group" aria-label="Filtrar o extrato por mês">
+            {monthlyByYear.map(({ year, months }) => (
+              <div className="month-chart-year" key={year}>
+                <span className="month-chart-year-label">{year}</span>
+                <div className="month-chart">
+                  {months.map((month) => {
+                    const height = month.outflowsCents ? Math.max(8, (month.outflowsCents / chartMax) * 90) : 3;
+                    return (
+                      <button
+                        aria-label={`Filtrar ${monthName(month.month)}`}
+                        aria-pressed={filters.month === month.month}
+                        className={filters.month === month.month ? "month-column active" : "month-column"}
+                        key={month.month}
+                        onClick={() => changeFilter("month", filters.month === month.month ? "all" : month.month)}
+                        type="button"
+                      >
+                        <span className="bar" style={{ height: `${height}px` }} />
+                        <small>{month.month.slice(5)}</small>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
 
@@ -273,7 +305,7 @@ export default function FinanceOverview({ dataset, filters, setFilters }: Financ
           {visible.length > 60 && <p className="list-limit">Exibindo 60 de {visible.length}; refine os filtros para ver menos registros.</p>}
         </div>
       </section>
-      <p className="source-note">Fonte desta tela: arquivo JSON local de dados sintéticos. Nenhuma API bancária é consultada nesta demonstração.</p>
+      <p className="source-note">Fonte desta tela: arquivo JSON local de dados sintéticos de 01/01/2025 a 31/12/2026. A consulta Plaid Sandbox é apresentada separadamente.</p>
     </section>
   );
 }
