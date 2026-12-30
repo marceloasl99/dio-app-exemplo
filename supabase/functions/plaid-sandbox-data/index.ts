@@ -118,7 +118,7 @@ function isoDate(date: Date): string {
 
 async function plaidPost(
   path: string,
-  payload: Record<string, string | number>
+  payload: Record<string, unknown>
 ): Promise<unknown> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const response = await fetch(`https://sandbox.plaid.com${path}`, {
@@ -141,11 +141,36 @@ async function plaidPost(
       await new Promise((resolve) => setTimeout(resolve, 750 * (attempt + 1)));
       continue;
     }
+    const errorMessage = errorCode === "UNKNOWN_FIELDS" && isRecord(responseBody)
+      ? optionalString(responseBody.error_message)
+      : null;
     throw new Error(errorCode
-      ? `A Plaid Sandbox respondeu com ${errorCode}.`
-      : `A Plaid Sandbox respondeu com HTTP ${response.status}.`);
+      ? `A Plaid Sandbox respondeu em ${path} com ${errorCode}${errorMessage ? `: ${errorMessage}` : "."}`
+      : `A Plaid Sandbox respondeu em ${path} com HTTP ${response.status}.`);
   }
   throw new Error("A Plaid Sandbox ainda não preparou as transações. Tente novamente em instantes.");
+}
+
+async function createSandboxAccessToken(clientId: string, secret: string): Promise<string> {
+  const publicTokenResponse = await plaidPost("/sandbox/public_token/create", {
+    client_id: clientId,
+    secret,
+    institution_id: "ins_109508",
+    initial_products: ["transactions"]
+  });
+  if (!isRecord(publicTokenResponse)) {
+    throw new Error("A Plaid Sandbox não retornou um public token válido.");
+  }
+
+  const exchangeResponse = await plaidPost("/item/public_token/exchange", {
+    client_id: clientId,
+    secret,
+    public_token: requiredString(publicTokenResponse.public_token, "public_token")
+  });
+  if (!isRecord(exchangeResponse)) {
+    throw new Error("A Plaid Sandbox não retornou um access token válido.");
+  }
+  return requiredString(exchangeResponse.access_token, "access_token");
 }
 
 function parseAccountsResponse(value: unknown): PlaidAccount[] {
@@ -217,9 +242,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
 
   const clientId = Deno.env.get("PLAID_CLIENT_ID");
   const secret = Deno.env.get("PLAID_SECRET");
-  const accessToken = Deno.env.get("PLAID_ACCESS_TOKEN");
-  if (!clientId || !secret || !accessToken) {
-    return jsonResponse({ message: "Configure PLAID_CLIENT_ID, PLAID_SECRET e PLAID_ACCESS_TOKEN nos segredos da Edge Function." }, 503, origin);
+  if (!clientId || !secret) {
+    return jsonResponse({ message: "Configure PLAID_CLIENT_ID e PLAID_SECRET nos segredos da Edge Function." }, 503, origin);
   }
 
   try {
@@ -228,6 +252,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
     start.setUTCDate(start.getUTCDate() - 89);
     const periodStart = isoDate(start);
     const periodEnd = isoDate(now);
+    const accessToken = await createSandboxAccessToken(clientId, secret);
     const credentials = { client_id: clientId, secret, access_token: accessToken };
     const accountResponse = await plaidPost("/accounts/get", credentials);
     const accounts = parseAccountsResponse(accountResponse);
@@ -240,8 +265,10 @@ Deno.serve(async (request: Request): Promise<Response> => {
         ...credentials,
         start_date: periodStart,
         end_date: periodEnd,
-        count: pageSize,
-        offset
+        options: {
+          count: pageSize,
+          offset
+        }
       });
       const page = parseTransactionsPage(pageResponse);
       total = page.total;

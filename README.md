@@ -131,15 +131,15 @@ A demonstração local continua disponível como fallback. A consulta Plaid é i
 
 ## Plaid Sandbox via Supabase
 
-Este fluxo segue o roteiro DIO: o **Plaid Sandbox MCP** cria o Item de teste e fornece o access token; a aplicação faz consultas somente de leitura à API Sandbox. A Edge Function busca contas em `/accounts/get` e transações dos últimos 90 dias em `/transactions/get`, percorrendo todas as páginas (`count`, `offset`, `total_transactions`). Ela não retorna nem armazena o access token no navegador.
+O app cria um Item de teste diretamente na API Plaid Sandbox, usando as credenciais guardadas no Supabase, e consulta somente leitura. A Edge Function chama `/sandbox/public_token/create` e `/item/public_token/exchange` em cada consulta; usa o access token resultante para buscar contas em `/accounts/get` e transações dos últimos 90 dias em `/transactions/get`, percorrendo todas as páginas (`count`, `offset`, `total_transactions`). O token não é retornado nem enviado ao navegador. O MCP Plaid continua disponível para uso de desenvolvimento, mas não participa do fluxo hospedado do app.
 
 ### 1. Criar e configurar o projeto Supabase
 
 1. Crie um projeto Supabase e habilite **Anonymous Sign-Ins** em Authentication → Sign In / Providers. Isso permite que o professor teste sem receber uma credencial de conta; cada navegador obtém uma sessão anônima.
 2. No repositório GitHub, cadastre `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` em **Settings → Secrets and variables → Actions → Variables**. São configuração pública do cliente Supabase; a autorização dos dados depende da autenticação e da função, não de esconder a anon key.
 3. Para desenvolvimento local, copie os mesmos dois valores para `.env.local` (arquivo ignorado pelo Git). A URL do projeto é `https://hmohswuhertuwwtstvdk.supabase.co`; copie a **publishable/anon key** em Project Settings → API Keys. Nunca use a secret/service-role key no frontend.
-4. No Supabase, adicione em **Edge Functions → Secrets**: `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ACCESS_TOKEN` e `ALLOWED_ORIGINS`. Use somente credenciais Sandbox recém-rotacionadas. `ALLOWED_ORIGINS` deve conter `https://marceloasl99.github.io,http://localhost:5173,http://127.0.0.1:5173`.
-5. Obtenha/crie um Item Sandbox com o MCP Plaid e salve o access token somente como `PLAID_ACCESS_TOKEN` nos segredos da Edge Function. Como as credenciais anteriores foram compartilhadas durante a preparação, revogue/rotacione o Plaid Sandbox secret e gere um novo access token antes de publicar. Não os cole no código, no `.env` do frontend ou no chat.
+4. No Supabase, adicione em **Edge Functions → Secrets**: `PLAID_CLIENT_ID`, `PLAID_SECRET` e `ALLOWED_ORIGINS`. Use somente credenciais Sandbox. `ALLOWED_ORIGINS` deve conter `https://marceloasl99.github.io,http://localhost:5173,http://127.0.0.1:5173`. Não é necessário configurar `PLAID_ACCESS_TOKEN`: a função cria e troca um token temporário em cada consulta.
+5. Se as credenciais Plaid anteriores foram compartilhadas durante a preparação, revogue/rotacione o Sandbox secret antes de publicar. Não cole credenciais no código, no `.env` do frontend ou no chat.
 6. Instale e autentique a CLI do Supabase com um **Personal Access Token** (a senha do painel ou do banco não é usada), associe a pasta ao projeto e publique:
 
 ```bash
@@ -203,7 +203,7 @@ O servidor oficial do toolkit Plaid usa STDIO e pode ser iniciado via `uvx`. Con
 
 O cliente deve oferecer mecanismo de entrada segura para substituir `${input:...}`; adapte a sintaxe ao seu cliente MCP. Não salve valores reais neste repositório nem em configurações compartilhadas. O servidor pode pesquisar documentação, preparar dados fictícios e obter tokens do Sandbox, conforme as ferramentas disponíveis no toolkit. Consulte as instruções oficiais e atualizadas em [plaid/ai-coding-toolkit — sandbox](https://github.com/plaid/ai-coding-toolkit/tree/main/sandbox).
 
-**Importante:** Client ID, secret e access token da Plaid são segredos de desenvolvimento. Não os inclua em prompts públicos, arquivos versionados, frontend, screenshots ou histórico do Git. O app não envia esses valores ao navegador.
+**Importante:** Client ID e secret da Plaid são segredos de desenvolvimento. Não os inclua em prompts públicos, arquivos versionados, frontend, screenshots ou histórico do Git. O app não envia esses valores ao navegador.
 
 ## Segurança e publicação no GitHub
 
