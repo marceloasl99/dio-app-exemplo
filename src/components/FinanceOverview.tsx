@@ -2,8 +2,7 @@ import type { Dispatch, SetStateAction } from "react";
 import {
   filterTransactions,
   summarizeTransactions,
-  topCategories,
-  transactionsByMonth
+  topCategories
 } from "../lib/finance/calculations";
 import { formatDate, formatMoney, monthName } from "../lib/finance/formatting";
 import type { Currency, FinanceDataset, FinanceFilters } from "../lib/finance/types";
@@ -80,14 +79,6 @@ export default function FinanceOverview({ dataset, filters, setFilters, tab, onT
     };
   }).filter((entry) => entry.accounts.length > 0);
 
-  const chartCurrency = filters.currency === "all" ? "BRL" : filters.currency;
-  const monthly = transactionsByMonth(dataset.transactions, chartCurrency as Currency);
-  const chartMax = Math.max(...monthly.map((month) => month.outflowsCents), 1);
-  const monthlyByYear = [...new Set(monthly.map((month) => month.month.slice(0, 4)))]
-    .map((year) => ({
-      year,
-      months: monthly.filter((month) => month.month.startsWith(`${year}-`))
-    }));
   const monthOptions = monthKeysBetween(dataset.metadata.periodStart, dataset.metadata.periodEnd)
     .map((key) => ({ key, label: monthName(key) }));
   const categories = [...new Set(dataset.transactions.map((transaction) => transaction.category))].sort();
@@ -149,6 +140,25 @@ export default function FinanceOverview({ dataset, filters, setFilters, tab, onT
 
       {tab === "resumo" && (
         <div className="tab-panel" role="tabpanel">
+          <div className="kpi-strip">
+            <article className="kpi-tile">
+              <span>Contas ativas</span>
+              <strong>{dataset.accounts.length}</strong>
+            </article>
+            <article className="kpi-tile">
+              <span>Movimentações no filtro</span>
+              <strong>{visible.length}</strong>
+            </article>
+            <article className="kpi-tile">
+              <span>Confirmadas</span>
+              <strong>{visible.filter((transaction) => !transaction.pending).length}</strong>
+            </article>
+            <article className="kpi-tile">
+              <span>Pendentes</span>
+              <strong>{visible.filter((transaction) => transaction.pending).length}</strong>
+            </article>
+          </div>
+
           <section className="balance-section" id="accounts">
             <div className="section-title">
               <h3>Dinheiro disponível</h3>
@@ -194,46 +204,6 @@ export default function FinanceOverview({ dataset, filters, setFilters, tab, onT
             </div>
           </section>
 
-          <section>
-            <div className="section-title">
-              <h3>Saídas por mês</h3>
-              <span>Clique em uma coluna para filtrar o extrato</span>
-            </div>
-            <div className="month-chart-card">
-              <div className="chart-heading">
-                <div><h4>Movimentação mês a mês</h4><p>Saídas confirmadas em {chartCurrency}; selecione uma coluna para filtrar.</p></div>
-                <span className="chart-legend"><i /> Saídas</span>
-              </div>
-              <div className="month-chart-timeline" role="group" aria-label="Filtrar o extrato por mês">
-                {monthlyByYear.map(({ year, months }) => (
-                  <div className="month-chart-year" key={year}>
-                    <span className="month-chart-year-label">{year}</span>
-                    <div className="month-chart">
-                      {months.map((month) => {
-                        const height = month.outflowsCents ? Math.max(8, (month.outflowsCents / chartMax) * 90) : 3;
-                        return (
-                          <button
-                            aria-label={`Filtrar ${monthName(month.month)}`}
-                            aria-pressed={filters.month === month.month}
-                            className={filters.month === month.month ? "month-column active" : "month-column"}
-                            key={month.month}
-                            onClick={() => {
-                              changeFilter("month", filters.month === month.month ? "all" : month.month);
-                              if (filters.month !== month.month) onTabChange("extrato");
-                            }}
-                            type="button"
-                          >
-                            <span className="bar" style={{ height: `${height}px` }} />
-                            <small>{month.month.slice(5)}</small>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </section>
         </div>
       )}
 

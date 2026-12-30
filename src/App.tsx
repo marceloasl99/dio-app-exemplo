@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import demoData from "./data/financial-demo.json";
 import AssistantPanel, { type ChatMessage, type ChatSession } from "./components/AssistantPanel";
 import FinanceOverview, { type DashboardTab } from "./components/FinanceOverview";
+import MonthlyFlowPanel from "./components/MonthlyFlowPanel";
 import PlaidSandboxPanel from "./components/PlaidSandboxPanel";
 import { answerQuestion, DEFAULT_FILTERS } from "./lib/finance/calculations";
 import { askPlaidSandbox, supabaseClient } from "./lib/supabase/client";
@@ -175,6 +176,13 @@ export default function App() {
     document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  function openMonthInStatement(month: string) {
+    setFilters((current) => ({ ...current, month }));
+    setDashboardTab("extrato");
+    setActiveSection("dashboard");
+    document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   if (!activeSession) return null;
 
   return (
@@ -270,6 +278,12 @@ export default function App() {
             onTabChange={setDashboardTab}
           />
         </div>
+        <MonthlyFlowPanel
+          dataset={dataset}
+          filters={filters}
+          setFilters={setFilters}
+          onOpenMonth={openMonthInStatement}
+        />
         <PlaidSandboxPanel />
 
         <footer className="app-footer">

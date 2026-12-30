@@ -47,8 +47,9 @@ async function assertText(locator, text, message) {
     await assertText(page.locator(".plaid-panel"), "Consultar Plaid Sandbox", "Plaid Sandbox API panel did not render");
     await assertText(page.locator(".balance-grid"), "EUR", "EUR account was omitted from the available-balance summary");
     await assertText(page.locator(".balance-grid"), "Não informado", "Missing EUR available balance should not be inferred");
-    if (await page.locator(".month-chart").count() !== 2) {
-      throw new Error("Expected one monthly chart group for each year");
+    await assertText(page.locator(".flow-panel"), "Entradas e saídas por mês", "Monthly cash-flow panel did not render");
+    if (await page.locator(".flow-col").count() !== 12) {
+      throw new Error("Expected 12 monthly columns in the cash-flow chart");
     }
 
     await page.getByRole("tab", { name: "Contas" }).click();
