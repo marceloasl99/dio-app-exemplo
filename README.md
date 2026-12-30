@@ -1,23 +1,51 @@
-# 💳 MatriX Bank | Open Finance e assistente financeiro
+<p align="center">
+  <img src="public/logo.svg" width="110" alt="Logo do MatriX Bank" />
+</p>
 
-[![Demo](https://img.shields.io/badge/demo-GitHub%20Pages-22272e?logo=githubpages&logoColor=white)](https://marceloasl99.github.io/dio-app-exemplo/)
-[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)](https://react.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Vite](https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=white)](https://vite.dev/)
-[![Supabase](https://img.shields.io/badge/Supabase-Edge%20Functions-3ECF8E?logo=supabase&logoColor=white)](https://supabase.com/)
-[![Plaid](https://img.shields.io/badge/Plaid-Sandbox-111111?logo=plaid&logoColor=white)](https://plaid.com/)
-[![Tests](https://img.shields.io/badge/tests-Vitest%20%2B%20Playwright-6E9F18)](package.json)
-[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+<h1 align="center">MatriX Bank</h1>
+<p align="center"><strong>Open Finance e assistente financeiro</strong><br/>Demonstração educacional do desafio DIO</p>
 
-Aplicação educacional criada para a entrega do projeto **DIO**. O MatriX Bank combina um histórico financeiro fictício de dois anos com um chat que pode responder usando esse conjunto local ou consultar, sob demanda, a **Plaid Sandbox** por meio de uma **Supabase Edge Function**.
+<p align="center">
+  <a href="https://marceloasl99.github.io/dio-app-exemplo/"><img src="https://img.shields.io/badge/▶️%20Abrir%20demonstração-0e6b52?style=for-the-badge&logo=githubpages&logoColor=white" alt="Abrir demonstração" /></a>
+  &nbsp;
+  <a href="https://github.com/marceloasl99/dio-app-exemplo"><img src="https://img.shields.io/badge/📦%20Repositório-181717?style=for-the-badge&logo=github&logoColor=white" alt="Repositório" /></a>
+</p>
+
+<p align="center">
+  <a href="https://marceloasl99.github.io/dio-app-exemplo/"><img src="https://img.shields.io/badge/demo-GitHub%20Pages-22272e?logo=githubpages&logoColor=white" alt="Demo" /></a>
+  <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white" alt="React 19" />
+  <img src="https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=white" alt="Vite" />
+  <img src="https://img.shields.io/badge/Supabase-Edge%20Functions-3ECF8E?logo=supabase&logoColor=white" alt="Supabase" />
+  <img src="https://img.shields.io/badge/Plaid-Sandbox-111111?logo=plaid&logoColor=white" alt="Plaid" />
+  <img src="https://img.shields.io/badge/tests-Vitest%20%2B%20Playwright-6E9F18" alt="Testes" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="Licença MIT" /></a>
+</p>
+
+<p align="center">Aplicação educacional criada para a entrega do projeto <strong>DIO</strong>. O MatriX Bank combina um histórico financeiro fictício de dois anos com um chat que pode responder usando esse conjunto local ou consultar, sob demanda, a <strong>Plaid Sandbox</strong> por meio de uma <strong>Supabase Edge Function</strong>.</p>
 
 > ⚠️ **Demonstração somente.** Não conecta contas bancárias reais, não movimenta dinheiro e não deve ser apresentada como um serviço financeiro de produção.
 
 ---
 
-## 🚀 Demonstração
+## 📑 Conteúdo
 
-**[▶️ Abrir aplicação](https://marceloasl99.github.io/dio-app-exemplo/)** · **[📦 Repositório](https://github.com/marceloasl99/dio-app-exemplo)**
+- [🚀 Demonstração](#-demonstração)
+- [🎯 Objetivo e escopo da entrega](#-objetivo-e-escopo-da-entrega)
+- [🧭 Como usar](#-como-usar)
+- [🤖 Assistente: perguntas predefinidas e caminho para RAG](#-assistente-perguntas-predefinidas-e-caminho-para-rag)
+- [🧪 Histórico local de demonstração](#-histórico-local-de-demonstração)
+- [🏗️ Arquitetura e segurança](#️-arquitetura-e-segurança)
+- [⚙️ Executar e validar localmente](#️-executar-e-validar-localmente)
+- [🔌 Configurar Supabase e Plaid Sandbox](#-configurar-supabase-e-plaid-sandbox)
+- [📁 Organização do código](#-organização-do-código)
+- [🔎 MCPs e webhooks](#-mcps-e-webhooks)
+- [📄 Tecnologias](#-tecnologias)
+- [📜 Licença](#-licença)
+
+---
+
+## 🚀 Demonstração
 
 O projeto é uma SPA React/TypeScript publicada no GitHub Pages. O painel financeiro usa dados sintéticos locais; no assistente, escolha a fonte **Histórico fictício**, **Plaid Sandbox (API)** ou **API do banco (RAG)** e selecione uma das perguntas predefinidas. Não há texto livre nem IA generativa: cada resposta é calculada por regras determinísticas ou pela API escolhida.
 
