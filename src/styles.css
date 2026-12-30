@@ -193,9 +193,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   width: 40px;
   height: 40px;
   place-items: center;
-  border: 1px solid rgba(255,255,255,.28);
   border-radius: 13px;
-  background: rgba(255,255,255,.1);
   font-family: "Manrope", sans-serif;
   font-size: 19px;
   font-weight: 800;
@@ -252,10 +250,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .profile-menu { margin-left: auto; color: var(--sidebar-faint); letter-spacing: 2px; }
 
 .main-area { min-width: 0; padding: 0 28px 18px; }
-.topbar { display: flex; min-height: 100px; align-items: center; justify-content: space-between; gap: 20px; border-bottom: 1px solid var(--line); }
+.topbar { display: flex; min-height: 64px; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--line); }
+.topbar-greeting { min-width: 0; }
+.topbar-subtitle { margin: 2px 0 0; overflow: hidden; color: var(--muted); font-size: 9px; letter-spacing: .2px; text-overflow: ellipsis; text-transform: capitalize; white-space: nowrap; }
 .eyebrow { margin: 0 0 6px; color: var(--muted); font-size: 9px; font-weight: 700; letter-spacing: 1.4px; }
 h1, h2, h3, h4, p { margin-top: 0; }
-.topbar h1 { margin: 0; font-family: "Manrope", sans-serif; font-size: 22px; font-weight: 700; letter-spacing: -.65px; }
+.topbar h1 { margin: 0; font-family: "Manrope", sans-serif; font-size: 20px; font-weight: 700; letter-spacing: -.65px; }
 .topbar-actions { display: flex; align-items: center; gap: 10px; }
 .demo-badge { display: inline-flex; min-height: 34px; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid #d5e8de; border-radius: 20px; color: #226b51; background: #edf7f1; font-size: 10px; font-weight: 700; white-space: nowrap; }
 [data-theme="ocean"] .demo-badge { color: #1d5f8f; background: #e3edf6; border-color: #c9dcee; }
@@ -319,6 +319,8 @@ h1, h2, h3, h4, p { margin-top: 0; }
 .overview-heading .eyebrow { margin-bottom: 5px; }
 .overview-heading h2 { margin: 0; font-family: "Manrope", sans-serif; font-size: 17px; letter-spacing: -.45px; }
 .period-pill { display: inline-flex; align-items: center; min-height: 27px; padding: 0 9px; border: 1px solid var(--line); border-radius: 14px; color: var(--muted); background: var(--surface); font-size: 8px; white-space: nowrap; }
+.overview-period { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; justify-content: flex-end; }
+.period-select { height: 30px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 8px; color: var(--soft); background: var(--paper); font-size: 9px; font-weight: 700; }
 
 .dashboard-tabs { display: flex; gap: 4px; margin: 0 -4px 14px; padding: 4px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); overflow-x: auto; }
 .dashboard-tab { display: inline-flex; flex: 1 0 auto; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 0 10px; border: 0; border-radius: 8px; color: var(--muted); background: transparent; font-size: 9px; font-weight: 700; white-space: nowrap; transition: background .15s ease, color .15s ease; }
@@ -417,7 +419,7 @@ button.account-tile:hover, button.account-tile.selected-account { border-color: 
 .kpi-tile span { display: block; color: var(--muted); font-size: 8px; }
 .kpi-tile strong { display: block; margin-top: 4px; color: var(--strong); font-family: "Manrope", sans-serif; font-size: 15px; font-weight: 800; letter-spacing: -.3px; }
 
-.flow-panel { margin-top: 16px; padding: 18px; border: 1px solid var(--line); border-radius: 15px; background: var(--paper); box-shadow: var(--shadow); }
+.flow-panel { margin: 16px -28px 0; padding: 18px 28px 22px; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 15px 15px; background: var(--paper); box-shadow: var(--shadow); }
 .flow-panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .flow-panel-heading h2 { margin: 0 0 5px; font-family: "Manrope", sans-serif; font-size: 17px; letter-spacing: -.4px; }
 .flow-panel-heading p:not(.eyebrow) { margin: 0; max-width: 520px; color: var(--muted); font-size: 10px; line-height: 1.55; }
@@ -431,7 +433,7 @@ button.account-tile:hover, button.account-tile.selected-account { border-color: 
 .chart-type-btn { min-height: 26px; padding: 0 12px; border: 0; border-radius: 14px; color: var(--muted); background: transparent; font-size: 10px; font-weight: 700; }
 .chart-type-btn:hover { color: var(--ink); }
 .chart-type-btn.active { color: var(--tab-active-ink); background: var(--tab-active-bg); }
-.flow-linechart { display: block; width: 100%; height: 230px; margin-top: 4px; }
+.flow-linechart { display: block; width: 100%; height: 280px; margin-top: 4px; }
 .flow-gridline { stroke: var(--line-soft); stroke-width: 1; }
 .flow-line { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .flow-line.inflow { stroke: var(--income); }
@@ -446,7 +448,7 @@ button.account-tile:hover, button.account-tile.selected-account { border-color: 
 .flow-stat strong { display: block; margin-top: 4px; font-family: "Manrope", sans-serif; font-size: 15px; font-weight: 800; letter-spacing: -.3px; color: var(--strong); }
 .flow-stat-income { color: var(--income) !important; }
 .flow-stat-expense { color: var(--expense) !important; }
-.flow-chart { display: grid; height: 210px; grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: end; gap: 8px; padding: 6px 4px 0; border-bottom: 1px solid var(--line); }
+.flow-chart { display: grid; height: 250px; grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: end; gap: 8px; padding: 6px 4px 0; border-bottom: 1px solid var(--line); }
 .flow-col { display: flex; min-width: 0; height: 100%; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; padding: 0 2px 0; border: 0; color: var(--muted); background: transparent; }
 .flow-col:hover .flow-bar { filter: brightness(1.12); }
 .flow-col.active .flow-bar { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -493,6 +495,7 @@ button.account-tile:hover, button.account-tile.selected-account { border-color: 
 @media (max-width: 1120px) {
   .app-shell { grid-template-columns: 205px minmax(0, 1fr); }
   .main-area { padding-right: 16px; padding-left: 16px; }
+  .flow-panel { margin-right: -16px; margin-left: -16px; padding-right: 16px; padding-left: 16px; }
   .workspace-grid { grid-template-columns: minmax(320px, .95fr) minmax(340px, 1.05fr); gap: 11px; }
   .assistant-panel { min-height: 620px; }
 }
@@ -509,7 +512,8 @@ button.account-tile:hover, button.account-tile.selected-account { border-color: 
   .nav-glyph { width: auto; font-size: 13px; }
   .history-section, .profile-card { display: none; }
   .main-area { padding: 0 14px 16px; }
-  .topbar { min-height: 77px; }
+  .flow-panel { margin-right: -14px; margin-left: -14px; padding-right: 14px; padding-left: 14px; }
+  .topbar { min-height: 56px; }
   .topbar h1 { font-size: 18px; }
   .workspace-grid { grid-template-columns: 1fr; gap: 13px; padding-top: 12px; }
   .assistant-panel { position: relative; top: auto; height: 640px; min-height: 540px; max-height: none; }
@@ -527,7 +531,8 @@ button.account-tile:hover, button.account-tile.selected-account { border-color: 
   .primary-nav { justify-content: space-between; }
   .nav-link { flex: 1; justify-content: center; padding: 0 5px; }
   .nav-link span:last-child { white-space: nowrap; }
-  .topbar { min-height: 72px; }
+  .topbar { min-height: 48px; }
+  .topbar-subtitle { font-size: 8px; }
   .topbar h1 { max-width: 190px; font-size: 16px; }
   .topbar-actions { align-items: flex-end; flex-direction: column; gap: 5px; }
   .demo-badge { min-height: 25px; gap: 5px; padding: 0 8px; font-size: 8px; }

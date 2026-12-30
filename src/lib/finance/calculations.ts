@@ -10,6 +10,7 @@ import { formatDate, formatMoney, monthName } from "./formatting";
 
 export const DEFAULT_FILTERS: FinanceFilters = {
   month: "all",
+  period: "all",
   category: "all",
   accountId: "all",
   currency: "all",
@@ -18,6 +19,35 @@ export const DEFAULT_FILTERS: FinanceFilters = {
 };
 
 const CURRENCIES: Currency[] = ["BRL", "USD", "EUR"];
+
+function monthKeysBetween(startMonth: string, endMonth: string): string[] {
+  const [startYear, startNumber] = startMonth.split("-").map(Number);
+  const [endYear, endNumber] = endMonth.split("-").map(Number);
+  const months: string[] = [];
+  let year = startYear;
+  let month = startNumber;
+  while (year < endYear || (year === endYear && month <= endNumber)) {
+    months.push(`${year}-${String(month).padStart(2, "0")}`);
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+  }
+  return months;
+}
+
+export function periodMonths(period: FinanceFilters["period"], dataset: FinanceDataset): Set<string> | null {
+  const end = dataset.metadata.periodEnd.slice(0, 7);
+  if (period === "all") return null;
+  if (period === "current") return new Set([end]);
+  if (period === "year") return new Set(monthKeysBetween(`${end.slice(0, 4)}-01`, end));
+  const count = period === "last3" ? 3 : 12;
+  const [year, month] = end.split("-").map(Number);
+  const start = new Date(Date.UTC(year, month - count, 1));
+  const startKey = `${start.getUTCFullYear()}-${String(start.getUTCMonth() + 1).padStart(2, "0")}`;
+  return new Set(monthKeysBetween(startKey, end));
+}
 const MONTHS: Record<string, string> = {
   janeiro: "01", fevereiro: "02", março: "03", abril: "04",
   maio: "05", junho: "06", julho: "07", agosto: "08",
@@ -29,8 +59,11 @@ export function filterTransactions(
   filters: FinanceFilters
 ): Transaction[] {
   const search = filters.search.trim().toLocaleLowerCase("pt-BR");
+  const allowedMonths = periodMonths(filters.period, dataset);
   return dataset.transactions.filter((transaction) => {
+    const monthKey = transaction.date.slice(0, 7);
     const matchesMonth = filters.month === "all" || transaction.date.startsWith(filters.month);
+    const matchesPeriod = !allowedMonths || allowedMonths.has(monthKey);
     const matchesCategory = filters.category === "all" || transaction.category === filters.category;
     const matchesAccount = filters.accountId === "all" || transaction.accountId === filters.accountId;
     const matchesCurrency = filters.currency === "all" || transaction.currency === filters.currency;
@@ -38,7 +71,7 @@ export function filterTransactions(
       (filters.status === "pending" ? transaction.pending : !transaction.pending);
     const matchesSearch = !search ||
       `${transaction.description} ${transaction.category}`.toLocaleLowerCase("pt-BR").includes(search);
-    return matchesMonth && matchesCategory && matchesAccount && matchesCurrency && matchesStatus && matchesSearch;
+    return matchesMonth && matchesPeriod && matchesCategory && matchesAccount && matchesCurrency && matchesStatus && matchesSearch;
   });
 }
 
@@ -221,6 +254,14 @@ function periodForQuestion(
   if (requestedYear && !hasMonth && !asksFullHistory) {
     const start = `${requestedYear}-01-01`;
     const end = `${requestedYear}-12-31`;
+    return { start, end, label: rangeLabel(start, end) };
+  }
+  const periodSet = periodMonths(filters.period, dataset);
+  if (periodSet) {
+    const keys = [...periodSet];
+    const lastKey = keys[keys.length - 1];
+    const start = `${keys[0]}-01`;
+    const end = `${lastKey}-${new Date(Number(lastKey.slice(0, 4)), Number(lastKey.slice(5, 7)), 0).getDate()}`;
     return { start, end, label: rangeLabel(start, end) };
   }
   const start = filters.month === "all" ? dataset.metadata.periodStart : `${filters.month}-01`;

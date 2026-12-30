@@ -116,6 +116,20 @@ describe("MatriX local financial sample", () => {
     )).toBe(true);
   });
 
+  it("restricts results to preset dashboard periods", () => {
+    const current = filterTransactions(dataset, { ...DEFAULT_FILTERS, period: "current" });
+    expect(current).toHaveLength(21);
+    expect(current.every((transaction) => transaction.date.startsWith("2026-12"))).toBe(true);
+
+    const last3 = filterTransactions(dataset, { ...DEFAULT_FILTERS, period: "last3" });
+    expect(last3).toHaveLength(63);
+    expect(last3.every((transaction) => transaction.date >= "2026-10-01")).toBe(true);
+
+    const year = filterTransactions(dataset, { ...DEFAULT_FILTERS, period: "year" });
+    expect(year).toHaveLength(252);
+    expect(year.every((transaction) => transaction.date.startsWith("2026-"))).toBe(true);
+  });
+
   it("uses the full dataset for monthly comparisons and reports only compared records", () => {
     const reply = answerQuestion("Compare meus gastos de novembro e dezembro", dataset, {
       ...DEFAULT_FILTERS,

@@ -43,8 +43,11 @@ export interface FinanceDataset {
   transactions: Transaction[];
 }
 
+export type DashboardPeriod = "all" | "current" | "last3" | "last12" | "year";
+
 export interface FinanceFilters {
   month: string;
+  period: DashboardPeriod;
   category: string;
   accountId: string;
   currency: string;

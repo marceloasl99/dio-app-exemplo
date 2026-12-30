@@ -3,6 +3,7 @@ import demoData from "./data/financial-demo.json";
 import AssistantPanel, { type ChatDataSource, type ChatMessage, type ChatSession } from "./components/AssistantPanel";
 import FinanceOverview, { type DashboardTab } from "./components/FinanceOverview";
 import MonthlyFlowPanel from "./components/MonthlyFlowPanel";
+import MatrixLogo from "./components/MatrixLogo";
 import PlaidSandboxPanel from "./components/PlaidSandboxPanel";
 import { answerQuestion, DEFAULT_FILTERS } from "./lib/finance/calculations";
 import { askBankAssistant, askPlaidSandbox, supabaseClient } from "./lib/supabase/client";
@@ -179,13 +180,21 @@ export default function App() {
   }
 
   function openMonthInStatement(month: string) {
-    setFilters((current) => ({ ...current, month }));
+    setFilters((current) => ({ ...current, month, period: "all" }));
     setDashboardTab("extrato");
     setActiveSection("dashboard");
     document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   if (!activeSession) return null;
+
+  const now = new Date();
+  const hour = now.getHours();
+  const greeting = hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite";
+  const todayLabel = new Intl.DateTimeFormat("pt-BR", {
+    weekday: "long", day: "numeric", month: "long", year: "numeric"
+  }).format(now);
+  const depositAccounts = dataset.accounts.filter((account) => account.classification === "asset").length;
 
   return (
     <div className="app-shell">
@@ -194,7 +203,7 @@ export default function App() {
           event.preventDefault();
           navigateTo("chat-main");
         }}>
-          <span className="brand-mark">M</span>
+          <span className="brand-mark"><MatrixLogo size={34} /></span>
           <span className="brand-name">MatriX<small>BANK</small></span>
         </a>
 
@@ -236,9 +245,12 @@ export default function App() {
 
       <main className="main-area">
         <header className="topbar">
-          <div>
+          <div className="topbar-greeting">
             <p className="eyebrow">SEU ESPAÇO FINANCEIRO</p>
-            <h1>Suas finanças, em conversa.</h1>
+            <h1>{greeting}, Cliente DIO</h1>
+            <p className="topbar-subtitle">
+              {todayLabel} · {depositAccounts} contas de depósito · {dataset.transactions.length} movimentações fictícias
+            </p>
           </div>
           <div className="topbar-actions">
             <div className="theme-switcher" role="group" aria-label="Tema visual">

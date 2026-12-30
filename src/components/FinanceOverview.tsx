@@ -1,11 +1,12 @@
 import type { Dispatch, SetStateAction } from "react";
 import {
   filterTransactions,
+  periodMonths,
   summarizeTransactions,
   topCategories
 } from "../lib/finance/calculations";
 import { formatDate, formatMoney, monthName } from "../lib/finance/formatting";
-import type { Currency, FinanceDataset, FinanceFilters } from "../lib/finance/types";
+import type { Currency, DashboardPeriod, FinanceDataset, FinanceFilters } from "../lib/finance/types";
 
 export type DashboardTab = "resumo" | "contas" | "extrato" | "analise";
 
@@ -24,6 +25,14 @@ const TABS: Array<{ id: DashboardTab; label: string; glyph: string }> = [
   { id: "contas", label: "Contas", glyph: "▦" },
   { id: "extrato", label: "Extrato", glyph: "↕" },
   { id: "analise", label: "Análise", glyph: "◔" }
+];
+
+const PERIOD_OPTIONS: Array<{ value: DashboardPeriod; label: string }> = [
+  { value: "current", label: "Mês atual" },
+  { value: "last3", label: "Últimos 3 meses" },
+  { value: "last12", label: "Últimos 12 meses" },
+  { value: "year", label: "Ano atual" },
+  { value: "all", label: "Todo o período" }
 ];
 
 function monthKeysBetween(startDate: string, endDate: string): string[] {
@@ -92,6 +101,22 @@ export default function FinanceOverview({ dataset, filters, setFilters, tab, onT
     })
     .filter((entry) => entry.rows.length > 0 || entry.summary);
 
+  const allowedPeriodMonths = periodMonths(filters.period, dataset);
+  const periodKeys = allowedPeriodMonths ? [...allowedPeriodMonths] : null;
+  const periodLabel = !periodKeys
+    ? `${monthPeriodLabel(dataset.metadata.periodStart)} — ${monthPeriodLabel(dataset.metadata.periodEnd)}`
+    : periodKeys.length === 1
+      ? monthPeriodLabel(periodKeys[0])
+      : `${monthPeriodLabel(periodKeys[0])} — ${monthPeriodLabel(periodKeys[periodKeys.length - 1])}`;
+
+  function changePeriod(value: string) {
+    setFilters((current) => ({ ...current, period: value as DashboardPeriod, month: "all" }));
+  }
+
+  function changeMonth(value: string) {
+    setFilters((current) => ({ ...current, month: value, period: "all" }));
+  }
+
   function changeFilter(key: keyof FinanceFilters, value: string) {
     setFilters((current) => ({ ...current, [key]: value }));
   }
@@ -104,6 +129,7 @@ export default function FinanceOverview({ dataset, filters, setFilters, tab, onT
   function resetFilters() {
     setFilters({
       month: "all",
+      period: "all",
       category: "all",
       accountId: "all",
       currency: "all",
@@ -119,7 +145,17 @@ export default function FinanceOverview({ dataset, filters, setFilters, tab, onT
           <p className="eyebrow">SEU RESUMO FINANCEIRO</p>
           <h2>Dois anos, com clareza.</h2>
         </div>
-        <span className="period-pill">{monthPeriodLabel(dataset.metadata.periodStart)} — {monthPeriodLabel(dataset.metadata.periodEnd)}</span>
+        <div className="overview-period">
+          <select
+            aria-label="Período do resumo"
+            className="period-select"
+            onChange={(event) => changePeriod(event.target.value)}
+            value={filters.period}
+          >
+            {PERIOD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
+          <span className="period-pill">{periodLabel}</span>
+        </div>
       </div>
 
       <div className="dashboard-tabs" role="tablist" aria-label="Seções do dashboard">
@@ -286,7 +322,7 @@ export default function FinanceOverview({ dataset, filters, setFilters, tab, onT
             <div className="filter-toolbar">
               <label>
                 <span>Mês</span>
-                <select aria-label="Filtrar por mês" value={filters.month} onChange={(event) => changeFilter("month", event.target.value)}>
+                <select aria-label="Filtrar por mês" value={filters.month} onChange={(event) => changeMonth(event.target.value)}>
                   <option value="all">Todo o período (24 meses)</option>
                   {monthOptions.map((month) => <option key={month.key} value={month.key}>{month.label}</option>)}
                 </select>

@@ -24,8 +24,9 @@ O projeto é uma SPA React/TypeScript publicada no GitHub Pages. O painel financ
 ### ✨ Principais recursos
 
 - 💬 **Assistente por perguntas predefinidas** com histórico de conversas persistido no navegador — sem texto livre e sem IA generativa
-- 🏦 **Dashboard em abas** (Resumo, Contas, Extrato, Análise) com extrato filtrável por período, categoria, conta, moeda e status
+- 🏦 **Dashboard em abas** (Resumo, Contas, Extrato, Análise) com períodos predefinidos (mês atual, últimos 3/12 meses, ano atual, todo o período) e extrato filtrável por mês, categoria, conta, moeda e status
 - 🎨 **Três temas visuais** (claro, oceano e noturno) com persistência no navegador
+- 🪪 **Identidade visual própria**: logo SVG do MatriX Bank usado na interface e como favicon
 - 📊 **Dados fictícios determinísticos**: 6 contas e 504 transações em 24 meses, regeneráveis por script
 - 🔌 **Integração Plaid Sandbox sob demanda**: contas, saldos, extrato por conta/período, gastos por categoria e três padrões de gasto com evidência
 - 🔒 **Segurança por desenho**: credenciais Plaid e chaves administrativas somente na Edge Function; tokens fora do navegador
@@ -205,6 +206,7 @@ src/
   components/AssistantPanel.tsx   Assistente por perguntas predefinidas e seletor de fonte
   components/FinanceOverview.tsx  Dashboard em abas: resumo, contas, extrato e análise
   components/MonthlyFlowPanel.tsx  Fluxo de caixa mensal em gráfico de linhas ou barras
+  components/MatrixLogo.tsx        Logo SVG da marca (também favicon em public/logo.svg)
   components/PlaidSandboxPanel.tsx Consulta manual do Sandbox
   data/financial-demo.json        Histórico sintético local
   lib/finance/                    Cálculos, formatação, tipos e testes
