@@ -120,7 +120,7 @@ Os saldos de abertura são valores inventados usados como posição em 31/12/202
 
 ### Como o arquivo foi gerado
 
-O script `scripts/generate-financial-demo.mjs` monta o conjunto com modelos determinísticos de movimentação recorrente, valores em centavos inteiros e variações mensais definidas no próprio código; não usa aleatoriedade, arquivos pessoais, credenciais ou chamadas a APIs. Em cada mês, são gerados 18 registros-base, dois gastos recorrentes em moeda estrangeira e um registro variável, totalizando 21. As datas e IDs incluem ano e mês para manter os dois anos distintos. Três compras de mercado são marcadas como pendentes em meses selecionados de 2025 e 2026.
+O script `scripts/generate-financial-demo.mjs` monta o conjunto com modelos determinísticos de movimentação recorrente, valores em centavos inteiros e variações mensais definidas no próprio código; não usa aleatoriedade, arquivos pessoais, credenciais ou chamadas a APIs. Em cada mês, são gerados 18 registros-base, dois gastos recorrentes em moeda estrangeira e um registro variável, totalizando 21. As datas e IDs incluem ano e mês para manter os dois anos distintos. Três compras de mercado (`Mercado do Bairro`, dia 10) são marcadas como pendentes: março/2025, setembro/2025 e outubro/2026.
 
 Para recriar o JSON a partir do script:
 
