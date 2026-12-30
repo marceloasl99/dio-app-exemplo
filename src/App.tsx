@@ -1,0 +1,212 @@
+import { useEffect, useState } from "react";
+import demoData from "./data/financial-demo.json";
+import AssistantPanel, { type ChatMessage, type ChatSession } from "./components/AssistantPanel";
+import FinanceOverview from "./components/FinanceOverview";
+import { answerQuestion, DEFAULT_FILTERS } from "./lib/finance/calculations";
+import type { FinanceDataset, FinanceFilters } from "./lib/finance/types";
+
+const dataset = demoData as FinanceDataset;
+const STORAGE_KEY = "matrix-bank-chat-history-v1";
+const ACTIVE_SESSION_KEY = "matrix-bank-active-chat-v1";
+
+function createId(): string {
+  return globalThis.crypto?.randomUUID?.() ?? `chat-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function welcomeMessage(): ChatMessage {
+  return {
+    id: createId(),
+    role: "assistant",
+    createdAt: new Date().toISOString(),
+    text: "Olá! Sou a MatriX IA. O que você quer entender sobre suas finanças?\n\nPosso resumir o extrato fictício de 2026, explicar entradas e saídas ou comparar gastos por categoria e moeda."
+  };
+}
+
+function newSession(): ChatSession {
+  const now = new Date().toISOString();
+  return { id: createId(), title: "Nova conversa", updatedAt: now, messages: [welcomeMessage()] };
+}
+
+function readSessions(): ChatSession[] {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (!saved) return [newSession()];
+    const parsed: unknown = JSON.parse(saved);
+    if (
+      !Array.isArray(parsed) ||
+      parsed.length === 0 ||
+      !parsed.every((session) =>
+        session &&
+        typeof session.id === "string" &&
+        typeof session.title === "string" &&
+        Array.isArray(session.messages)
+      )
+    ) return [newSession()];
+    return parsed as ChatSession[];
+  } catch {
+    return [newSession()];
+  }
+}
+
+export default function App() {
+  const [sessions, setSessions] = useState<ChatSession[]>(readSessions);
+  const [activeSessionId, setActiveSessionId] = useState(
+    () => localStorage.getItem(ACTIVE_SESSION_KEY) ?? ""
+  );
+  const [filters, setFilters] = useState<FinanceFilters>(DEFAULT_FILTERS);
+  const [loadingSessionId, setLoadingSessionId] = useState<string | null>(null);
+  const [activeSection, setActiveSection] = useState("chat-main");
+
+  const activeSession = sessions.find((session) => session.id === activeSessionId) ?? sessions[0];
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions.slice(0, 30)));
+  }, [sessions]);
+
+  useEffect(() => {
+    if (activeSession) localStorage.setItem(ACTIVE_SESSION_KEY, activeSession.id);
+  }, [activeSession]);
+
+  function startConversation() {
+    const conversation = newSession();
+    setSessions((current) => [conversation, ...current].slice(0, 30));
+    setActiveSessionId(conversation.id);
+  }
+
+  function selectConversation(id: string) {
+    setActiveSessionId(id);
+  }
+
+  function sendMessage(text: string) {
+    if (!activeSession || !text.trim()) return;
+    const sessionId = activeSession.id;
+    const userMessage: ChatMessage = {
+      id: createId(),
+      role: "user",
+      createdAt: new Date().toISOString(),
+      text: text.trim()
+    };
+
+    setSessions((current) => current.map((session) => {
+      if (session.id !== sessionId) return session;
+      const title = session.messages.length <= 1
+        ? text.trim().slice(0, 42)
+        : session.title;
+      return {
+        ...session,
+        title,
+        updatedAt: userMessage.createdAt,
+        messages: [...session.messages, userMessage]
+      };
+    }));
+    setLoadingSessionId(sessionId);
+
+    window.setTimeout(() => {
+      const reply = answerQuestion(text, dataset, filters);
+      const assistantMessage: ChatMessage = {
+        id: createId(),
+        role: "assistant",
+        createdAt: new Date().toISOString(),
+        ...reply
+      };
+      setSessions((current) => current.map((session) =>
+        session.id === sessionId
+          ? {
+              ...session,
+              updatedAt: assistantMessage.createdAt,
+              messages: [...session.messages, assistantMessage]
+            }
+          : session
+      ));
+      setLoadingSessionId((current) => current === sessionId ? null : current);
+    }, 260);
+  }
+
+  function navigateTo(section: string) {
+    setActiveSection(section);
+    document.getElementById(section)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  if (!activeSession) return null;
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <a className="brand" href="#chat-main" onClick={(event) => {
+          event.preventDefault();
+          navigateTo("chat-main");
+        }}>
+          <span className="brand-mark">M</span>
+          <span className="brand-name">MatriX<small>BANK</small></span>
+        </a>
+
+        <nav className="primary-nav" aria-label="Navegação principal">
+          <button className={activeSection === "chat-main" ? "nav-link active" : "nav-link"} onClick={() => navigateTo("chat-main")} type="button">
+            <span className="nav-glyph">◉</span><span>MatriX IA</span>
+          </button>
+          <button className={activeSection === "accounts" ? "nav-link active" : "nav-link"} onClick={() => navigateTo("accounts")} type="button">
+            <span className="nav-glyph">▦</span><span>Contas e saldos</span>
+          </button>
+          <button className={activeSection === "transactions" ? "nav-link active" : "nav-link"} onClick={() => navigateTo("transactions")} type="button">
+            <span className="nav-glyph">↕</span><span>Extrato</span>
+          </button>
+        </nav>
+
+        <div className="history-section">
+          <div className="history-heading"><span>CONVERSAS RECENTES</span><button aria-label="Nova conversa" onClick={startConversation} type="button">＋</button></div>
+          <div className="history-list">
+            {sessions.map((session) => (
+              <button
+                className={session.id === activeSession.id ? "history-item selected" : "history-item"}
+                key={session.id}
+                onClick={() => selectConversation(session.id)}
+                type="button"
+              >
+                <span className="history-icon">◷</span>
+                <span className="history-title">{session.title}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="profile-card">
+          <div className="profile-avatar">D</div>
+          <div><strong>Cliente DIO</strong><small>Perfil de demonstração</small></div>
+          <span className="profile-menu" aria-hidden="true">···</span>
+        </div>
+      </aside>
+
+      <main className="main-area">
+        <header className="topbar">
+          <div>
+            <p className="eyebrow">SEU ESPAÇO FINANCEIRO</p>
+            <h1>Suas finanças, em conversa.</h1>
+          </div>
+          <div className="topbar-actions">
+            <span className="demo-badge"><i /> Demonstração · Dados fictícios</span>
+            <button className="mobile-history-button" onClick={() => document.querySelector(".mobile-history")?.scrollIntoView({ behavior: "smooth" })} type="button">
+              Histórico
+            </button>
+          </div>
+        </header>
+
+        <div className="workspace-grid">
+          <AssistantPanel
+            isLoading={loadingSessionId === activeSession.id}
+            onNewConversation={startConversation}
+            onSelectConversation={selectConversation}
+            onSendMessage={sendMessage}
+            session={activeSession}
+            sessions={sessions}
+          />
+          <FinanceOverview dataset={dataset} filters={filters} setFilters={setFilters} />
+        </div>
+
+        <footer className="app-footer">
+          <span>MatriX Bank · Projeto educacional DIO</span>
+          <span>Dados locais fictícios · Atualização não é em tempo real</span>
+        </footer>
+      </main>
+    </div>
+  );
+}

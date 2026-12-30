@@ -1,0 +1,122 @@
+const { chromium } = require("playwright");
+const { spawn } = require("child_process");
+const path = require("path");
+
+const root = path.resolve(__dirname, "..");
+const port = 5197;
+const url = `http://127.0.0.1:${port}`;
+
+async function waitForServer() {
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    try {
+      const response = await fetch(url);
+      if (response.ok) return;
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  throw new Error("Vite test server did not start");
+}
+
+async function assertText(locator, text, message) {
+  await locator.waitFor({ state: "visible", timeout: 5000 });
+  const content = await locator.innerText();
+  if (!content.includes(text)) throw new Error(message);
+}
+
+(async () => {
+  const viteCli = path.join(root, "node_modules", "vite", "bin", "vite.js");
+  const server = spawn(process.execPath, [viteCli, "--host", "127.0.0.1", "--port", String(port), "--strictPort"], {
+    cwd: root,
+    stdio: "ignore"
+  });
+  let browser;
+
+  try {
+    await waitForServer();
+    browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text());
+    });
+
+    await page.goto(url, { waitUntil: "networkidle" });
+    await assertText(page.locator(".demo-badge"), "Demonstração · Dados fictícios", "Fictional-data badge is missing");
+    await assertText(page.locator(".debt-section"), "Limite disponível", "Credit-card available limit is not shown");
+    await assertText(page.locator(".balance-grid"), "EUR", "EUR account was omitted from the available-balance summary");
+    await assertText(page.locator(".balance-grid"), "Não informado", "Missing EUR available balance should not be inferred");
+    await assertText(page.locator(".transaction-list"), "Mercado do Bairro", "Local transaction data did not render");
+    await assertText(page.locator(".activity-title"), "252 movimentações", "Expected the full year dataset");
+    if (!(await page.getByLabel("Enviar mensagem").isDisabled())) {
+      throw new Error("Empty messages should not be sendable");
+    }
+
+    await page.locator(".prompt-chip").filter({ hasText: "Quanto gastei com alimentação?" }).click();
+    await page.getByText("Gastos em Alimentação", { exact: false }).waitFor({ state: "visible", timeout: 5000 });
+    await assertText(page.locator(".chat-message.assistant").last(), "Gastos em Alimentação", "Category analysis did not answer");
+    await assertText(page.locator(".chat-message.assistant").last(), "registros confirmados analisados", "Numeric answer omitted analyzed record count");
+
+    await page.getByLabel("Filtrar por mês").selectOption("2026-03");
+    await assertText(page.locator(".activity-title"), "21 de 252", "Month filter did not reduce the statement");
+    await page.getByLabel("Filtrar por situação").selectOption("pending");
+    await assertText(page.locator(".activity-title"), "0 de 252", "Pending filter should be empty in March");
+    await page.getByRole("button", { name: "Limpar filtros" }).click();
+    await page.getByLabel("Filtrar por situação").selectOption("pending");
+    await assertText(page.locator(".activity-title"), "3 de 252", "Expected exactly three pending records");
+    await assertText(page.locator(".transaction-list"), "Pendente", "Pending transactions were not visibly marked");
+
+    await page.getByRole("button", { name: "Limpar filtros" }).click();
+    await page.getByLabel("Filtrar por categoria").selectOption("Alimentação");
+    await page.getByLabel("Filtrar por moeda").selectOption("EUR");
+    await assertText(page.locator(".activity-title"), "9 de 252", "Category and currency filters did not combine");
+
+    const composer = page.getByLabel("Escreva sua pergunta financeira");
+    const userMessageCount = await page.locator(".chat-message.user").count();
+    await composer.fill("linha 1");
+    await composer.press("Shift+Enter");
+    if ((await composer.inputValue()) !== "linha 1\n") {
+      throw new Error("Shift+Enter should insert a line break without sending");
+    }
+    if ((await page.locator(".chat-message.user").count()) !== userMessageCount) {
+      throw new Error("Shift+Enter unexpectedly submitted a chat message");
+    }
+
+    await composer.fill("Mostrar minhas contas");
+    await composer.press("Enter");
+    await page.waitForFunction(() => document.body.innerText.includes("Posição das contas em 31/12/2026"));
+    await page.locator(".assistant-header .button-quiet").click();
+    await assertText(page.locator(".chat-thread"), "Olá! Sou a MatriX IA", "New conversation did not reset the chat");
+
+    const historyCount = await page.locator(".history-item").count();
+    if (historyCount < 2) throw new Error("Conversation history was not saved");
+    await page.locator(".history-item").nth(1).click();
+    await page.waitForFunction(() => {
+      const saved = JSON.parse(localStorage.getItem("matrix-bank-chat-history-v1") || "[]");
+      return saved.length >= 2;
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload({ waitUntil: "networkidle" });
+    const badge = await page.locator(".demo-badge").boundingBox();
+    const composerBounds = await page.locator(".composer").boundingBox();
+    if (!badge || !composerBounds || badge.x < 0 || badge.x + badge.width > 390 || composerBounds.x < 0 || composerBounds.x + composerBounds.width > 390) {
+      throw new Error("Mobile layout overflows the viewport");
+    }
+    await page.locator(".mobile-history summary").click();
+    const mobileHistoryCount = await page.locator(".mobile-history-list .history-item").count();
+    if (mobileHistoryCount < 2) {
+      const savedCount = await page.evaluate(() => JSON.parse(localStorage.getItem("matrix-bank-chat-history-v1") || "[]").length);
+      throw new Error(`Mobile conversation history is unavailable (${mobileHistoryCount} items; ${savedCount} persisted)`);
+    }
+
+    if (errors.length) throw new Error(`Browser errors: ${errors.join(" | ")}`);
+    console.log("Desktop and mobile UI smoke test passed");
+  } finally {
+    if (browser) await browser.close();
+    server.kill();
+  }
+})().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
