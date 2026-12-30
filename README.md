@@ -24,7 +24,8 @@ O projeto é uma SPA React/TypeScript publicada no GitHub Pages. O painel financ
 ### ✨ Principais recursos
 
 - 💬 **Chat financeiro em português** com histórico de conversas persistido no navegador
-- 🏦 **Painel de contas e saldos** com extrato filtrável por período, categoria, conta, moeda e status
+- 🏦 **Dashboard em abas** (Resumo, Contas, Extrato, Análise) com extrato filtrável por período, categoria, conta, moeda e status
+- 🎨 **Três temas visuais** (claro, oceano e noturno) com persistência no navegador
 - 📊 **Dados fictícios determinísticos**: 6 contas e 504 transações em 24 meses, regeneráveis por script
 - 🔌 **Integração Plaid Sandbox sob demanda**: contas, saldos, extrato por conta/período, gastos por categoria e três padrões de gasto com evidência
 - 🔒 **Segurança por desenho**: credenciais Plaid e chaves administrativas somente na Edge Function; tokens fora do navegador

@@ -45,9 +45,17 @@ async function assertText(locator, text, message) {
     await assertText(page.locator(".demo-badge"), "Demonstração · Dados fictícios", "Fictional-data badge is missing");
     await assertText(page.locator(".overview-heading"), "Dois anos, com clareza", "Expected a two-year financial overview");
     await assertText(page.locator(".plaid-panel"), "Consultar Plaid Sandbox", "Plaid Sandbox API panel did not render");
-    await assertText(page.locator(".debt-section"), "Limite disponível", "Credit-card available limit is not shown");
     await assertText(page.locator(".balance-grid"), "EUR", "EUR account was omitted from the available-balance summary");
     await assertText(page.locator(".balance-grid"), "Não informado", "Missing EUR available balance should not be inferred");
+    if (await page.locator(".month-chart").count() !== 2) {
+      throw new Error("Expected one monthly chart group for each year");
+    }
+
+    await page.getByRole("tab", { name: "Contas" }).click();
+    await assertText(page.locator(".tab-panel"), "Limite disponível", "Credit-card available limit is not shown");
+    await page.getByRole("tab", { name: "Análise" }).click();
+    await assertText(page.locator(".tab-panel"), "Maiores categorias de consumo", "Category analysis tab did not render");
+    await page.getByRole("tab", { name: "Extrato" }).click();
     await assertText(page.locator(".transaction-list"), "Mercado do Bairro", "Local transaction data did not render");
     await assertText(page.locator(".activity-title"), "504 movimentações", "Expected the full two-year dataset");
     const dataSource = page.getByLabel("Fonte dos dados do chat");
@@ -55,9 +63,10 @@ async function assertText(locator, text, message) {
     await assertText(page.locator(".assistant-header"), "Plaid Sandbox · API sob demanda", "Plaid chat mode was not selected");
     await assertText(page.locator(".quick-prompts"), "transporte nos últimos 12 meses", "Plaid-specific questions were not shown");
     await dataSource.selectOption("demo");
-    if (await page.locator(".month-chart").count() !== 2) {
-      throw new Error("Expected one monthly chart group for each year");
-    }
+    await page.locator(".theme-dot.dark").click();
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+    await page.locator(".theme-dot.light").click();
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
     if (!(await page.getByLabel("Enviar mensagem").isDisabled())) {
       throw new Error("Empty messages should not be sendable");
     }

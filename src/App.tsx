@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import demoData from "./data/financial-demo.json";
 import AssistantPanel, { type ChatMessage, type ChatSession } from "./components/AssistantPanel";
-import FinanceOverview from "./components/FinanceOverview";
+import FinanceOverview, { type DashboardTab } from "./components/FinanceOverview";
 import PlaidSandboxPanel from "./components/PlaidSandboxPanel";
 import { answerQuestion, DEFAULT_FILTERS } from "./lib/finance/calculations";
 import { askPlaidSandbox, supabaseClient } from "./lib/supabase/client";
@@ -10,6 +10,14 @@ import type { FinanceDataset, FinanceFilters } from "./lib/finance/types";
 const dataset = demoData as FinanceDataset;
 const STORAGE_KEY = "matrix-bank-chat-history-v1";
 const ACTIVE_SESSION_KEY = "matrix-bank-active-chat-v1";
+const THEME_KEY = "matrix-bank-theme-v1";
+
+type ThemeName = "light" | "ocean" | "dark";
+const THEMES: Array<{ id: ThemeName; label: string }> = [
+  { id: "light", label: "Tema claro" },
+  { id: "ocean", label: "Tema oceano" },
+  { id: "dark", label: "Tema noturno" }
+];
 
 function createId(): string {
   return globalThis.crypto?.randomUUID?.() ?? `chat-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -61,6 +69,10 @@ export default function App() {
   );
   const [loadingSessionId, setLoadingSessionId] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState("chat-main");
+  const [theme, setTheme] = useState<ThemeName>(
+    () => (localStorage.getItem(THEME_KEY) as ThemeName | null) ?? "light"
+  );
+  const [dashboardTab, setDashboardTab] = useState<DashboardTab>("resumo");
 
   const activeSession = sessions.find((session) => session.id === activeSessionId) ?? sessions[0];
 
@@ -71,6 +83,11 @@ export default function App() {
   useEffect(() => {
     if (activeSession) localStorage.setItem(ACTIVE_SESSION_KEY, activeSession.id);
   }, [activeSession]);
+
+  useEffect(() => {
+    localStorage.setItem(THEME_KEY, theme);
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
 
   function startConversation() {
     const conversation = newSession();
@@ -152,6 +169,12 @@ export default function App() {
     document.getElementById(section)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  function navigateToDashboard(tab: DashboardTab) {
+    setDashboardTab(tab);
+    setActiveSection("dashboard");
+    document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   if (!activeSession) return null;
 
   return (
@@ -169,10 +192,10 @@ export default function App() {
           <button className={activeSection === "chat-main" ? "nav-link active" : "nav-link"} onClick={() => navigateTo("chat-main")} type="button">
             <span className="nav-glyph">◉</span><span>MatriX IA</span>
           </button>
-          <button className={activeSection === "accounts" ? "nav-link active" : "nav-link"} onClick={() => navigateTo("accounts")} type="button">
+          <button className={activeSection === "dashboard" ? "nav-link active" : "nav-link"} onClick={() => navigateToDashboard("contas")} type="button">
             <span className="nav-glyph">▦</span><span>Contas e saldos</span>
           </button>
-          <button className={activeSection === "transactions" ? "nav-link active" : "nav-link"} onClick={() => navigateTo("transactions")} type="button">
+          <button className={activeSection === "dashboard" ? "nav-link active" : "nav-link"} onClick={() => navigateToDashboard("extrato")} type="button">
             <span className="nav-glyph">↕</span><span>Extrato</span>
           </button>
         </nav>
@@ -208,6 +231,19 @@ export default function App() {
             <h1>Suas finanças, em conversa.</h1>
           </div>
           <div className="topbar-actions">
+            <div className="theme-switcher" role="group" aria-label="Tema visual">
+              {THEMES.map((item) => (
+                <button
+                  aria-label={item.label}
+                  aria-pressed={theme === item.id}
+                  className={`theme-dot ${item.id}${theme === item.id ? " active" : ""}`}
+                  key={item.id}
+                  onClick={() => setTheme(item.id)}
+                  title={item.label}
+                  type="button"
+                />
+              ))}
+            </div>
             <span className="demo-badge"><i /> Demonstração · Dados fictícios</span>
             <button className="mobile-history-button" onClick={() => document.querySelector(".mobile-history")?.scrollIntoView({ behavior: "smooth" })} type="button">
               Histórico
@@ -226,7 +262,13 @@ export default function App() {
             session={activeSession}
             sessions={sessions}
           />
-          <FinanceOverview dataset={dataset} filters={filters} setFilters={setFilters} />
+          <FinanceOverview
+            dataset={dataset}
+            filters={filters}
+            setFilters={setFilters}
+            tab={dashboardTab}
+            onTabChange={setDashboardTab}
+          />
         </div>
         <PlaidSandboxPanel />
 
